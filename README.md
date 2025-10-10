@@ -144,6 +144,8 @@ npm run dev
 ```
 </details>
 
+---
+
 <details>
 <summary><strong>Original React + Typescript + Vite Template (for reference) </strong></summary>
 # React + TypeScript + Vite
