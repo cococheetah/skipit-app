@@ -134,7 +134,7 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 ### Setup
 ```bash
 # Clone repository
-git clone https://github.com/<your-org>/queue-waiter.git
+git clone https://github.com/CS222-UIUC/fa25-fa25-team102.git
 
 # Install dependencies
 npm install
