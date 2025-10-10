@@ -65,16 +65,16 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 
 | **Week** | **Dates** | **Tasks** |
 |-----------|------------|-----------|
-| **Week 1** | 9/22–9/26 | Setup repo, install dependencies (React, Firebase, Node.js, Docker), choose design theme |
-| **Week 2** | 9/29–10/3 | Build login/signup UI, connect Firebase Auth |
-| **Week 3** | 10/4–10/9 | Implement queue creation and Firestore integration |
-| **Week 4** | 10/13–10/17 | Build “Discover” page with popular and searchable queues |
-| **Week 5** | 10/20–10/24 | Add queue detail/favorites page and backend support |
-| **Week 6** | 10/27–10/31 | Implement live-updating queue tracking and timing |
-| **Week 7** | 11/3–11/7 | Add on-screen notifications and backend notification service |
-| **Week 8** | 11/10–11/14 | Build analytics page (charts and metrics) |
-| **Week 9** | 11/17–11/21 | Implement friends page and queue sharing |
-| **Week 10** | 12/1–12/5 | Add “Near Me” feature using geolocation APIs |
+| **Week 1** | 10/6–10/10 | Setup repo, install dependencies (React, Firebase, Node.js, Docker), choose design theme |
+| **Week 2** | 10/13–10/17 | Build login/signup UI, connect Firebase Auth |
+| **Week 3** | 10/20–10/24 | Implement queue creation and Firestore integration |
+| **Week 4** | 10/27–10/31 | Build “Discover” page with popular and searchable queues |
+| **Week 5** | 11/3–11/7 | Add queue detail/favorites page and backend support |
+| **Week 6** | 11/10–11/14 | Implement live-updating queue tracking and timing |
+| **Week 7** | 11/17–11/21 | Add on-screen notifications and backend notification service |
+| **Week 8** | 12/1–12/5 | Build analytics page (charts and metrics) |
+| **Week 9** | 12/8–12/12 | Implement friends page and queue sharing |
+| **Week 10** | 12/15–12/19 | Add “Near Me” feature using geolocation APIs |
 
 *Core functionality is completed early (Weeks 1–6), with additional features (friends, location) added if time allows.*
 </details>
