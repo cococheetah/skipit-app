@@ -7,7 +7,7 @@
 
 ## Overview
 
-**Queue Waiter** is a lightweight web app that allows users to join restaurant queues virtually — freeing them from physically waiting for a table. Instead of standing in line, users can check their position in real time and receive alerts when it’s almost their turn.
+**Queue Waiter** is a lightweight mobile app that allows users to join restaurant queues virtually — freeing them from physically waiting for a table. Instead of standing in line, users can check their position in real time and receive alerts when it’s almost their turn.
 
 The app’s goal is to make waiting time productive and stress-free by turning it into something users can manage remotely.
 
@@ -26,6 +26,7 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 7. View queue history and analytics (average wait time, visits, etc.)  
 8. Share or transfer queue spots with friends  
 9. Customize notification preferences  
+
 </details>
 
 ---
@@ -34,15 +35,15 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 <summary><strong>System Architecture</strong></summary>
 
 ### Frontend
-- **Framework:** React + TypeScript  
-- **Styling:** Tailwind CSS  
-- **Routing:** React Router  
-- **State Management:** React Query for Firestore listeners  
-- **Testing:** React Testing Library / Vitest  
-- **Deployment:** Vercel  
+- **Framework:** Flutter (Dart)  
+- **Navigation:** go_router  
+- **Styling/UI:** Material 3 (custom theming)  
+- **Platforms:** iOS, Android (Flutter Web optional)  
+- **Testing:** flutter_test  
+- **Development:** Android Studio, VS Code, or Xcode  
 
 ### Backend
-- **Platform:** Firebase (Serverless architecture)
+- **Platform:** Firebase (Serverless architecture)  
 - **Services Used:**  
   - **Firebase Auth:** Handles user authentication (email/password, SSO planned)  
   - **Firestore:** Real-time database for queues and user profiles  
@@ -55,7 +56,8 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 - **Users**
   - `uid`, `username`, `favorites`, `notificationSettings`, etc.  
 - **Analytics**
-  - Nightly cloud functions aggregate average wait times and user histories.
+  - Nightly cloud functions aggregate average wait times and user histories.  
+
 </details>
 
 ---
@@ -65,7 +67,7 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 
 | **Week** | **Dates** | **Tasks** |
 |-----------|------------|-----------|
-| **Week 1** | 10/6–10/10 | Setup repo, install dependencies (React, Firebase, Node.js, Docker), choose design theme |
+| **Week 1** | 10/6–10/10 | Setup repo, install dependencies (Flutter, Firebase), choose design theme |
 | **Week 2** | 10/13–10/17 | Build login/signup UI, connect Firebase Auth |
 | **Week 3** | 10/20–10/24 | Implement queue creation and Firestore integration |
 | **Week 4** | 10/27–10/31 | Build “Discover” page with popular and searchable queues |
@@ -77,6 +79,7 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 | **Week 10** | 12/15–12/19 | Add “Near Me” feature using geolocation APIs |
 
 *Core functionality is completed early (Weeks 1–6), with additional features (friends, location) added if time allows.*
+
 </details>
 
 ---
@@ -89,7 +92,8 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 | Uneven workload (frontend-heavy) | Encourage collaboration and paired work sessions |
 | Time estimation errors | Use timeboxing early to refine future estimates |
 | API limitations or costs | Use free, public APIs and adjust features as needed |
-| Docker or setup issues | Ask mentors for help and reference documentation/tutorials |
+| Setup or build issues | Use official Flutter/Firebase docs and ask mentors for help |
+
 </details>
 
 ---
@@ -113,11 +117,12 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 
 | **Category** | **Tools** |
 |---------------|-----------|
-| Frontend | React, TypeScript, Tailwind CSS, React Router |
+| Frontend | Flutter (Dart), go_router, Material 3 |
 | Backend | Firebase (Auth, Firestore, Cloud Functions, Cloud Messaging) |
-| DevOps | Docker, Vercel |
-| Testing | React Testing Library, Vitest |
+| DevOps | GitHub Actions (CI), fastlane (optional for deployment) |
+| Testing | flutter_test |
 | Collaboration | GitHub, Google Docs |
+
 </details>
 
 ---
@@ -126,100 +131,24 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 <summary><strong>Getting Started</strong></summary>
 
 ### Prerequisites
-- Node.js ≥ 18  
-- npm or yarn  
-- Firebase account  
-- Docker (optional for containerized setup)
+- Flutter SDK (stable channel)  
+- Android Studio / Xcode / VS Code  
+- Firebase project credentials  
 
 ### Setup
 ```bash
 # Clone repository
 git clone https://github.com/CS222-UIUC/fa25-fa25-team102.git
+cd fa25-fa25-team102/apps/mobile-flutter
 
 # Install dependencies
-npm install
+flutter pub get
 
-# Start development server
-npm run dev
-```
-</details>
+# (Optional) Configure Firebase for your platforms
+dart pub global activate flutterfire_cli
+flutterfire configure --project <YOUR_FIREBASE_PROJECT_ID> --platforms ios,android
 
----
-
-<details>
-<summary><strong>Original React + Typescript + Vite Template (for reference) </strong></summary>
-# React + TypeScript + Vite
-
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+# Run app
+flutter run
 ```
 </details>

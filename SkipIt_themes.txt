@@ -1,7 +1,0 @@
-Color Role	HEX	Description
-Primary Blue	#1E3A8A	Deep Illinois navy base (for headers/nav)
-Accent Orange	#F97316	Warm, energetic queue highlight (buttons, progress)
-Soft Blue (Pastel)	#93C5FD	Calm backgrounds, cards, hover states
-Soft Orange (Pastel)	#FDBA74	Accent for hover effects, icons
-Off-White / Background	#F9FAFB	Neutral, modern base color
-Charcoal Text	#1F2937	For readable contrast against light backgrounds
