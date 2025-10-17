@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'package:go_router/go_router.dart';
 
 // these are the different pages we use 
@@ -10,8 +12,13 @@ import 'screens/my_queues_page.dart';
 import 'screens/profile_page.dart';
 import 'widgets/app_scaffold.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
   runApp(const Team102App());
 }
 
