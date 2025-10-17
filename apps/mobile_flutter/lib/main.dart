@@ -1,10 +1,40 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'package:go_router/go_router.dart';
-import 'screens/login_page.dart';
-import 'screens/home_page.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-void main() {
+import 'screens/login_page.dart';
+import 'screens/signup_page.dart';
+import 'screens/home_page.dart';
+import 'screens/explore_page.dart';
+import 'screens/favorites_page.dart';
+import 'screens/my_queues_page.dart';
+import 'screens/profile_page.dart';
+import 'widgets/app_scaffold.dart';
+
+class GoRouterRefreshStream extends ChangeNotifier {
+  GoRouterRefreshStream(Stream<dynamic> stream) {
+    _subscription = stream.asBroadcastStream().listen((_) {
+      notifyListeners();
+    });
+  }
+
+  late final StreamSubscription<dynamic> _subscription;
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   runApp(const Team102App());
 }
 
@@ -14,16 +44,40 @@ class Team102App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final router = GoRouter(
-      initialLocation: '/login',
+      // Rebuild router when auth state changes
+      refreshListenable:
+          GoRouterRefreshStream(FirebaseAuth.instance.authStateChanges()),
+      // Gate routes based on auth
+      redirect: (context, state) {
+        final user = FirebaseAuth.instance.currentUser;
+        final loggingIn =
+            state.uri.toString() == '/login' || state.uri.toString() == '/signup';
+
+        if (user == null) {
+          return loggingIn ? null : '/login';
+        }
+        if (loggingIn) return '/';
+        return null;
+      },
       routes: [
         GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
-        GoRoute(path: '/', builder: (_, __) => const HomePage()),
+        GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
+        ShellRoute(
+          builder: (context, state, child) => AppScaffold(child: child),
+          routes: [
+            GoRoute(path: '/', builder: (_, __) => const HomePage()),
+            GoRoute(path: '/queues', builder: (_, __) => const MyQueuesPage()),
+            GoRoute(path: '/favorites', builder: (_, __) => const FavoritesPage()),
+            GoRoute(path: '/explore', builder: (_, __) => const ExplorePage()),
+            GoRoute(path: '/profile', builder: (_, __) => const ProfilePage()),
+          ],
+        ),
       ],
     );
 
     return MaterialApp.router(
-      title: 'Queue Waiter',
-      theme: ThemeData(useMaterial3: true),
+      title: 'SkipIt',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF6C7EF2)),
       routerConfig: router,
     );
   }
