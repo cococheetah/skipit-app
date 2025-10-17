@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/gestures.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -189,6 +190,8 @@ class _LoginPageState extends State<LoginPage> {
                                 color: lightBlue,
                                 fontWeight: FontWeight.w600,
                               ),
+                              recognizer: TapGestureRecognizer()
+                            ..onTap = () => context.go('/signup'),
                             ),
                           ],
                         ),
