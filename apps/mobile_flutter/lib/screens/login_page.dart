@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/gestures.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../services/auth_service.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -17,8 +19,33 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _login() async {
     setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 400)); 
-    if (mounted) context.go('/');
+    final email = _email.text.trim();
+    final pw = _password.text;
+
+    try {
+      await AuthService().signIn(email: email, password: pw);
+      if (!mounted) return;
+      context.go('/'); // success → home
+    } on FirebaseAuthException catch (e) {
+      final msg = switch (e.code) {
+        'invalid-email' => 'Invalid email format.',
+        'user-not-found' || 'wrong-password' || 'invalid-credential'
+          => 'Incorrect email or password.',
+        'too-many-requests' => 'Too many attempts. Try again later.',
+        _ => e.message ?? 'Login failed.',
+      };
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login failed. Please try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
