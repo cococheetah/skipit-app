@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
+// these are the different pages we use 
 import 'screens/login_page.dart';
 import 'screens/home_page.dart';
+import 'screens/explore_page.dart';
+import 'screens/favorites_page.dart';
+import 'screens/my_queues_page.dart';
+import 'screens/profile_page.dart';
+import 'widgets/app_scaffold.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,13 +24,23 @@ class Team102App extends StatelessWidget {
       initialLocation: '/login',
       routes: [
         GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
-        GoRoute(path: '/', builder: (_, __) => const HomePage()),
+      
+        ShellRoute(
+          builder: (context, state, child) => AppScaffold(child:child), 
+          routes: [
+            GoRoute(path: '/', builder: (_, __) => const HomePage()),
+            GoRoute(path: '/queues', builder: (_, __) => const MyQueuesPage()),
+            GoRoute(path: '/favorites', builder: (_, __) => const FavoritesPage()),
+            GoRoute(path: '/explore', builder: (_, __) => const ExplorePage()),
+            GoRoute(path: '/profile', builder: (_, __) => const ProfilePage())
+          ],
+          ),
       ],
     );
 
     return MaterialApp.router(
-      title: 'Queue Waiter',
-      theme: ThemeData(useMaterial3: true),
+      title: 'SkipIt',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF6C7EF2)),
       routerConfig: router,
     );
   }
