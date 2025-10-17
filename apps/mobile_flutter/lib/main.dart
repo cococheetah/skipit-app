@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
@@ -30,13 +32,30 @@ class GoRouterRefreshStream extends ChangeNotifier {
   }
 }
 
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+
+  // If a default app already exists (e.g., macOS auto-config), just use it.
+  if (Firebase.apps.isEmpty) {
+    if (kIsWeb || Platform.isAndroid) {
+      // Web/Android need explicit options from firebase_options.dart
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } else {
+      // iOS/macOS can auto-configure from GoogleService-Info.plist
+      // Use no options to attach to the natively configured app.
+      await Firebase.initializeApp();
+    }
+  } else {
+    // Ensure we bind to the existing default app (avoid duplicate-app)
+    Firebase.app();
+  }
+
   runApp(const Team102App());
 }
+
 
 class Team102App extends StatelessWidget {
   const Team102App({super.key});
@@ -44,24 +63,42 @@ class Team102App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final router = GoRouter(
-      // Rebuild router when auth state changes
+      // helpful router logging
+      debugLogDiagnostics: true,
+
+      // make login the first screen
+      initialLocation: '/login',
+
+      // rebuild when auth state changes
       refreshListenable:
           GoRouterRefreshStream(FirebaseAuth.instance.authStateChanges()),
-      // Gate routes based on auth
+
+      // safe redirect (avoids loops)
       redirect: (context, state) {
         final user = FirebaseAuth.instance.currentUser;
-        final loggingIn =
-            state.uri.toString() == '/login' || state.uri.toString() == '/signup';
+
+        // Where are we going?
+        final loc = state.matchedLocation; // more reliable than uri.toString()
+        final goingAuth = loc == '/login' || loc == '/signup';
 
         if (user == null) {
-          return loggingIn ? null : '/login';
+          // not signed in → only allow auth pages
+          return goingAuth ? null : '/login';
         }
-        if (loggingIn) return '/';
+
+        // signed in → don't allow auth pages
+        if (goingAuth) return '/';
+
+        // no redirect
         return null;
       },
+
       routes: [
+        // auth
         GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
         GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
+
+        // everything else lives under the shell
         ShellRoute(
           builder: (context, state, child) => AppScaffold(child: child),
           routes: [
@@ -74,6 +111,7 @@ class Team102App extends StatelessWidget {
         ),
       ],
     );
+
 
     return MaterialApp.router(
       title: 'SkipIt',
