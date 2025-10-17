@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../services/auth_service.dart';
 
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
@@ -11,54 +13,25 @@ class SignUpPage extends StatefulWidget {
 
 class _SignUpPageState extends State<SignUpPage> {
   final _email = TextEditingController();
-  final _code  = TextEditingController();
   final _pw    = TextEditingController();
   final _pw2   = TextEditingController();
 
   bool _loading = false;
-  bool _codeSending = false;
-  bool _codeSent = false;
   bool _obscure1 = true;
   bool _obscure2 = true;
 
-  String? _generatedCode;
 
   // quick email check (simple) // before existing account verification
   final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-
-  Future<void> _sendCode() async {
-    if (!_emailRegex.hasMatch(_email.text.trim())) {
-      _snack('Enter a valid email first.');
-      return;
-    }
-    setState(() => _codeSending = true);
-    await Future.delayed(const Duration(milliseconds: 500)); // simulate loading
-    // generate a 6-digit code
-    _generatedCode = '123456';
-    setState(() {
-      _codeSent = true;
-      _codeSending = false;
-    });
-    _snack('Verification code sent to ${_email.text} (enter this for now: $_generatedCode)');
-  }
 
   Future<void> _signUp() async {
     // basic validation before checking existing account (database comparison)
     final email = _email.text.trim();
     final pw = _pw.text;
     final pw2 = _pw2.text;
-    final code = _code.text.trim();
 
     if (!_emailRegex.hasMatch(email)) {
       _snack('Please enter a valid email.');
-      return;
-    }
-    if (!_codeSent) {
-      _snack('Please send a verification code first.');
-      return;
-    }
-    if (_generatedCode == null || code != _generatedCode) {
-      _snack('Incorrect verification code.');
       return;
     }
     if (pw.length < 8) { // can change minimum length to smth else
@@ -71,10 +44,37 @@ class _SignUpPageState extends State<SignUpPage> {
     }
 
     setState(() => _loading = true);
-    // simulate signup loading
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (!mounted) return;
-    context.go('/'); // if success → go home
+
+    try {
+      // create account in Firebase
+      final cred = await AuthService().signUp(email: email, password: pw);
+
+      // send email verification
+      await cred.user?.sendEmailVerification();
+
+      if (!mounted) return;
+      _snack('Account created! A verification email was sent to $email.');
+      context.go('/'); // success → home
+    } on FirebaseAuthException catch (e) {
+      final friendly = switch (e.code) {
+        'email-already-in-use' => 'An account already exists for that email.',
+        'invalid-email' => 'Invalid email format.',
+        'weak-password' => 'Password is too weak.',
+        'operation-not-allowed' =>
+          'Email/password sign-in is not enabled for this project.',
+        'network-request-failed' => 'Network error. Check your connection.',
+        _ => 'Sign up failed.',
+      };
+      
+      final details = '$friendly (code: ${e.code})';
+      if (mounted) _snack(details);
+    } catch (_) {
+      if (mounted) {
+        _snack('Sign up failed. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   void _snack(String msg) {
@@ -84,7 +84,6 @@ class _SignUpPageState extends State<SignUpPage> {
   @override
   void dispose() {
     _email.dispose();
-    _code.dispose();
     _pw.dispose();
     _pw2.dispose();
     super.dispose();
@@ -171,52 +170,6 @@ class _SignUpPageState extends State<SignUpPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // send code button
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _codeSending ? null : _sendCode,
-                        icon: _codeSending
-                            ? const SizedBox(
-                                width: 16, height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.mark_email_read_outlined),
-                        label: Text(
-                          _codeSent ? 'Resend Code' : 'Send Verification Code',
-                          style: const TextStyle(
-                            color: orange,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // verification code input (shows after sending)
-                    if (_codeSent) ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _code,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: 'Verification Code',
-                          prefixIcon: Icon(Icons.verified_outlined,
-                              color: lightBlue.withOpacity(0.8)),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(40),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderSide: BorderSide(color: lightBlue, width: 2),
-                            borderRadius: BorderRadius.circular(40),
-                          ),
-                          filled: true,
-                          fillColor: Colors.grey[100],
-                        ),
-                      ),
-                    ],
-
-                    const SizedBox(height: 20),
 
                     // password
                     TextField(
