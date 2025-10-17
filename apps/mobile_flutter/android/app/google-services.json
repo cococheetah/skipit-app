@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "832883519413",
+    "project_id": "skipit-flutter",
+    "storage_bucket": "skipit-flutter.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:832883519413:android:dc65bb9fcdb47c812ab3fc",
+        "android_client_info": {
+          "package_name": "com.example.mobile_flutter"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAUxMqYlVbL3VC853N6psoo_r-a1YCRCoI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
