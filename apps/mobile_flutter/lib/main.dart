@@ -37,7 +37,10 @@ class Team102App extends StatelessWidget {
         ShellRoute(
           builder: (context, state, child) => AppScaffold(child:child), 
           routes: [
-            GoRoute(path: '/', builder: (_, __) => const HomePage()),
+            GoRoute(path: '/', builder: (_, __) => const HomePage(
+  userName: "Jane Doe",
+  queues: ["CS Office Hours", "Gym Equipment", "Dining Hall Pickup"],
+)),
             GoRoute(path: '/queues', builder: (_, __) => const MyQueuesPage()),
             GoRoute(path: '/favorites', builder: (_, __) => const FavoritesPage()),
             GoRoute(path: '/explore', builder: (_, __) => const ExplorePage()),
