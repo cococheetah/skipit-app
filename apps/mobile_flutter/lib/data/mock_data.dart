@@ -17,7 +17,7 @@ final List<QueueItem> mockQueueItems = [
     name: 'Some Gym',
     category: 'Gym',
     waitTime: '5–10 min',
-    imageUrl: 'https://images.unsplash.com/photo-1507398941214-572c25f4b1dc?ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&q=80&w=1673',
+    imageUrl: 'https://images.unsplash.com/photo-1590487988256-9ed24133863e?ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&q=80&w=3128',
     rating: 4.3,
     location: 'Green Street',
     isPopular: false,
