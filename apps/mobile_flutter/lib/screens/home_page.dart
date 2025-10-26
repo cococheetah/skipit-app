@@ -12,173 +12,6 @@ class HomePage extends StatelessWidget {
     required this.queues,
   });
 
-  void _openAddQueueSheet(BuildContext context) {
-    final partyCtrl = TextEditingController();
-    QueueItem? selected;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 16, right: 16, top: 16,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
-          ),
-          child: StatefulBuilder(
-            builder: (context, setLocal) {
-              Future<void> pickPlace() async {
-                final result = await showModalBottomSheet<QueueItem>(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.white,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-                  ),
-                  builder: (_) => _PlacePickerSheet(items: mockQueueItems),
-                );
-                if (result != null) setLocal(() => selected = result);
-              }
-
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40, height: 4,
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[300],
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const Text(
-                      'Add Queue',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // choose place
-                    InkWell(
-                      onTap: pickPlace,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: 'Place',
-                          prefixIcon: const Icon(Icons.place_outlined),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          filled: true,
-                          fillColor: Colors.grey[100],
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      selected?.name ?? 'Choose a place',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: selected == null
-                                            ? Colors.grey[600]
-                                            : Colors.black87,
-                                      ),
-                                    ),
-                                    if (selected != null) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${selected!.category} • ${selected!.location} • ★ ${selected!.rating.toStringAsFixed(1)}',
-                                        style: TextStyle(
-                                          color: Colors.grey[700],
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'Wait: ${selected!.waitTime}',
-                                        style: TextStyle(
-                                          color: Colors.grey[700],
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const Icon(Icons.keyboard_arrow_down_rounded),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Number of people (optional)
-                    TextField(
-                      controller: partyCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Number of guest(s)',
-                        prefixIcon: Icon(Icons.groups_rounded),
-                        border: OutlineInputBorder(),
-                        filled: true,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Add Queue'),
-                        onPressed: () {
-                          if (selected == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Please choose a place/queue.')),
-                            );
-                            return;
-                          }
-
-                          final size = int.tryParse(partyCtrl.text.trim());
-                          Navigator.of(sheetContext).pop();
-
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Queued at ${selected!.name} • '
-                                '${size != null ? '$size people • ' : ''}'
-                                'Wait: ${selected!.waitTime}',
-                              ),
-                            ),
-                          );
-
-                          // create queue with selected.id, size in backend
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -186,14 +19,6 @@ class HomePage extends StatelessWidget {
         title: const Text('Home'),
         centerTitle: true,
       ),
-
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddQueueSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Queue'),
-      ),
-
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -230,7 +55,6 @@ class HomePage extends StatelessWidget {
                         title: Text(queue),
                         trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                         onTap: () {
-                          // open queue details
                         },
                       ),
                     );
