@@ -244,7 +244,7 @@ class HomePage extends StatelessWidget {
   }
 }
 
-// pick a place from your mock_data.dart
+// pick a place from mock_data.dart
 class _PlacePickerSheet extends StatefulWidget {
   final List<QueueItem> items;
   const _PlacePickerSheet({required this.items});
