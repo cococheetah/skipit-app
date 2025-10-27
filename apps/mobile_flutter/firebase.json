@@ -1,1 +1,61 @@
-{"flutter":{"platforms":{"ios":{"default":{"projectId":"skipit-flutter","appId":"1:832883519413:ios:20e353ed017733252ab3fc","uploadDebugSymbols":false,"fileOutput":"ios/Runner/GoogleService-Info.plist"}},"dart":{"lib/firebase_options.dart":{"projectId":"skipit-flutter","configurations":{"android":"1:832883519413:android:dc65bb9fcdb47c812ab3fc","ios":"1:832883519413:ios:20e353ed017733252ab3fc","web":"1:832883519413:web:3a21526dc3e16b682ab3fc"}}},"android":{"default":{"projectId":"skipit-flutter","appId":"1:832883519413:android:dc65bb9fcdb47c812ab3fc","fileOutput":"android/app/google-services.json"}},"macos":{"default":{"projectId":"skipit-flutter","appId":"1:832883519413:ios:20e353ed017733252ab3fc","uploadDebugSymbols":false,"fileOutput":"macos/Runner/GoogleService-Info.plist"}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "ios": {
+        "default": {
+          "projectId": "skipit-flutter",
+          "appId": "1:832883519413:ios:20e353ed017733252ab3fc",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "skipit-flutter",
+          "configurations": {
+            "android": "1:832883519413:android:dc65bb9fcdb47c812ab3fc",
+            "ios": "1:832883519413:ios:20e353ed017733252ab3fc",
+            "web": "1:832883519413:web:3a21526dc3e16b682ab3fc"
+          }
+        }
+      },
+      "android": {
+        "default": {
+          "projectId": "skipit-flutter",
+          "appId": "1:832883519413:android:dc65bb9fcdb47c812ab3fc",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "macos": {
+        "default": {
+          "projectId": "skipit-flutter",
+          "appId": "1:832883519413:ios:20e353ed017733252ab3fc",
+          "uploadDebugSymbols": false,
+          "fileOutput": "macos/Runner/GoogleService-Info.plist"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "database": "(default)",
+    "location": "nam5",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
+    }
+  ]
+}
