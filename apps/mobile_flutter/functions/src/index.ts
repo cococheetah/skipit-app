@@ -119,3 +119,183 @@ export const serveNext = functions.onCall<ServePayload>(async (req) => {
 //   logger.info("Hello logs!", {structuredData: true});
 //   response.send("Hello from Firebase!");
 // });
+
+// ===================== BUSINESS-SIDE QUEUE OPS =====================
+/**
+ * Requires custom claims for business users, e.g.:
+ *   { roles: ['business'], businessId: '<your-biz-id>' }
+ * Customers keep using joinQueue/leaveQueue. Business manages queues here.
+ */
+
+type QueueSettings = {
+  name: string;
+  averageServiceSeconds?: number;
+  maxPartySize?: number;
+  status?: "open" | "closed";
+};
+
+function assertAuth(req: functions.CallableRequest<any>) {
+  if (!req.auth) {
+    throw new functions.HttpsError("unauthenticated", "Sign in required.");
+  }
+}
+
+function assertBusiness(req: functions.CallableRequest<any>) {
+  assertAuth(req);
+  const token: any = req.auth!.token;
+  if (!token?.roles || !Array.isArray(token.roles) || !token.roles.includes("business")) {
+    throw new functions.HttpsError("permission-denied", "Business role required.");
+  }
+}
+
+// Create a new queue document at /queues/{queueId}
+export const createQueue = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { name, averageServiceSeconds = 300, maxPartySize = 6 } =
+    (req.data?.settings ?? {}) as QueueSettings;
+
+  if (!name || typeof name !== "string") {
+    throw new functions.HttpsError("invalid-argument", "settings.name is required");
+  }
+
+  const token: any = req.auth!.token;
+  const queueRef = db.collection("queues").doc();
+  const now = FieldValue.serverTimestamp();
+
+  const payload = {
+    name,
+    status: "open" as const,
+    averageServiceSeconds,
+    maxPartySize,
+    waitingCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    createdBy: req.auth!.uid,
+    businessId: token.businessId ?? null,
+  };
+
+  await queueRef.set(payload);
+  return { queueId: queueRef.id, ...payload };
+});
+
+// Update limited queue settings (name, averageServiceSeconds, maxPartySize, status)
+export const updateQueueSettings = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { queueId, patch } = req.data as {
+    queueId: string;
+    patch: Partial<QueueSettings>;
+  };
+  if (!queueId || typeof patch !== "object") {
+    throw new functions.HttpsError("invalid-argument", "queueId and patch required");
+  }
+
+  const allowed: (keyof QueueSettings)[] = [
+    "name",
+    "averageServiceSeconds",
+    "maxPartySize",
+    "status",
+  ];
+  const update: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+  for (const k of allowed) {
+    if (k in (patch ?? {})) update[k] = (patch as any)[k];
+  }
+
+  await db.doc(`queues/${queueId}`).update(update);
+  return { ok: true };
+});
+
+// Flip queue status to 'open'
+export const openQueue = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { queueId } = req.data || {};
+  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+  await db.doc(`queues/${queueId}`).update({
+    status: "open",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true };
+});
+
+// Flip queue status to 'closed'
+export const closeQueue = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { queueId } = req.data || {};
+  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+  await db.doc(`queues/${queueId}`).update({
+    status: "closed",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true };
+});
+
+/**
+ * Call the next waiting member (oldest by joinedAt) and mark as 'called'.
+ * This is different from `serveNext` which marks 'served'.
+ */
+export const callNext = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { queueId } = req.data || {};
+  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+
+  const qRef = db.doc(`queues/${queueId}`);
+  const waitingQuery = qRef
+    .collection("members")
+    .where("status", "==", "waiting")
+    .orderBy("joinedAt", "asc")
+    .limit(1);
+
+  const snap = await waitingQuery.get();
+  if (snap.empty) return { member: null };
+
+  const memberRef = snap.docs[0].ref;
+
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(memberRef);
+    if (!cur.exists || cur.get("status") !== "waiting") return;
+    tx.update(memberRef, {
+      status: "called",
+      calledAt: FieldValue.serverTimestamp(),
+    });
+    // decrement denormalized waitingCount
+    tx.set(
+      qRef,
+      { waitingCount: FieldValue.increment(-1), lastUpdated: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+  });
+
+  const updated = await memberRef.get();
+  return { member: { id: updated.id, ...updated.data() } };
+});
+
+/**
+ * Return queue metadata + counts + rough ETA (waiting * avgSrv / 60).
+ */
+export const peekQueue = functions.onCall(async (req) => {
+  assertBusiness(req);
+  const { queueId } = req.data || {};
+  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+
+  const qRef = db.doc(`queues/${queueId}`);
+  const [qSnap, waitingSnap, calledSnap] = await Promise.all([
+    qRef.get(),
+    qRef.collection("members").where("status", "==", "waiting").get(),
+    qRef.collection("members").where("status", "==", "called").get(),
+  ]);
+
+  if (!qSnap.exists) {
+    throw new functions.HttpsError("not-found", "Queue not found");
+  }
+
+  const avgSrv = qSnap.get("averageServiceSeconds") ?? 300;
+  const waiting = waitingSnap.size;
+  const etaMinutes = Math.ceil((waiting * avgSrv) / 60);
+
+  return {
+    queue: { id: qSnap.id, ...qSnap.data() },
+    counts: { waiting, called: calledSnap.size },
+    etaMinutes,
+  };
+});
+
+
