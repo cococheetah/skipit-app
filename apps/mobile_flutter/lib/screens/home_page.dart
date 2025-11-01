@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/queue_item.dart';
 import '../data/mock_data.dart';
 
@@ -11,6 +12,90 @@ class HomePage extends StatelessWidget {
     required this.userName,
     required this.queues,
   });
+
+  // turn "elle.kim@uiuc.edu" -> "elle.kim"
+  String _nameFromEmail(String? email) {
+    if (email == null || !email.contains('@')) return 'Guest';
+    return email.split('@').first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fbUser = FirebaseAuth.instance.currentUser; // get firebase user
+
+    // priority:
+    // 1. edited name (displayName) from profile page
+    // 2. name passed in
+    // 3. email before @
+    // 4. "Guest" <- this is bad
+    final effectiveName =
+        (fbUser?.displayName != null && fbUser!.displayName!.isNotEmpty)
+            ? fbUser.displayName!
+            : (userName.isNotEmpty
+                ? userName
+                : _nameFromEmail(fbUser?.email));
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Home'),
+        centerTitle: true,
+      ),
+
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openAddQueueSheet(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Add Queue'),
+      ),
+
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Hey, $effectiveName 👋',
+              style: const TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Your current queues:',
+              style: TextStyle(fontSize: 18),
+            ),
+            const SizedBox(height: 16),
+
+            if (queues.isEmpty)
+              const Text(
+                'You’re not in any queues yet.',
+                style: TextStyle(color: Colors.grey),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  itemCount: queues.length,
+                  itemBuilder: (context, index) {
+                    final queue = queues[index];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      child: ListTile(
+                        title: Text(queue),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                        onTap: () {
+                          // open queue details
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _openAddQueueSheet(BuildContext context) {
     final partyCtrl = TextEditingController();
@@ -26,7 +111,9 @@ class HomePage extends StatelessWidget {
       builder: (sheetContext) {
         return Padding(
           padding: EdgeInsets.only(
-            left: 16, right: 16, top: 16,
+            left: 16,
+            right: 16,
+            top: 16,
             bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
           ),
           child: StatefulBuilder(
@@ -51,7 +138,8 @@ class HomePage extends StatelessWidget {
                   children: [
                     Center(
                       child: Container(
-                        width: 40, height: 4,
+                        width: 40,
+                        height: 4,
                         margin: const EdgeInsets.only(bottom: 16),
                         decoration: BoxDecoration(
                           color: Colors.grey[300],
@@ -147,7 +235,9 @@ class HomePage extends StatelessWidget {
                         onPressed: () {
                           if (selected == null) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Please choose a place/queue.')),
+                              const SnackBar(
+                                content: Text('Please choose a place.'),
+                              ),
                             );
                             return;
                           }
@@ -178,70 +268,6 @@ class HomePage extends StatelessWidget {
       },
     );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Home'),
-        centerTitle: true,
-      ),
-
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddQueueSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Queue'),
-      ),
-
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Hey, $userName 👋',
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Your current queues:',
-              style: TextStyle(fontSize: 18),
-            ),
-            const SizedBox(height: 16),
-
-            if (queues.isEmpty)
-              const Text(
-                'You’re not in any queues yet.',
-                style: TextStyle(color: Colors.grey),
-              )
-            else
-              Expanded(
-                child: ListView.builder(
-                  itemCount: queues.length,
-                  itemBuilder: (context, index) {
-                    final queue = queues[index];
-                    return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      child: ListTile(
-                        title: Text(queue),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                        onTap: () {
-                          // open queue details
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 // pick a place from mock_data.dart
@@ -268,7 +294,9 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
 
     return Padding(
       padding: EdgeInsets.only(
-        left: 16, right: 16, top: 12,
+        left: 16,
+        right: 16,
+        top: 12,
         bottom: MediaQuery.of(context).viewInsets.bottom + 16,
       ),
       child: SafeArea(
@@ -277,15 +305,17 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 40, height: 4,
+              width: 40,
+              height: 4,
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: Colors.grey[300], borderRadius: BorderRadius.circular(2),
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
             TextField(
               decoration: InputDecoration(
-                hintText: 'Search places/queues',
+                hintText: 'Search places',
                 prefixIcon: const Icon(Icons.search_rounded),
                 filled: true,
                 fillColor: Colors.grey[100],
@@ -306,7 +336,10 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
                       padding: EdgeInsets.fromLTRB(8, 12, 8, 6),
                       child: Text(
                         'Favorites',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                     ...favorites.map(_tile),
@@ -316,7 +349,10 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
                     padding: EdgeInsets.fromLTRB(8, 8, 8, 6),
                     child: Text(
                       'Explore',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                   ...others.map(_tile),
@@ -336,7 +372,9 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
       ),
       title: Text(q.name),
       subtitle: Text('${q.category} • ${q.location} • Wait: ${q.waitTime}'),
-      trailing: q.isPopular ? const Icon(Icons.star_rounded, color: Colors.amber) : null,
+      trailing: q.isPopular
+          ? const Icon(Icons.star_rounded, color: Colors.amber)
+          : null,
       onTap: () => Navigator.of(context).pop(q),
     );
   }
