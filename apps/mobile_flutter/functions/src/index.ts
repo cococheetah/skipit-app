@@ -11,6 +11,9 @@ import * as functions from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
+export * from "./callables/queues";
+export * from "./triggers/queues"; 
+
 // Start writing functions
 // https://firebase.google.com/docs/functions/typescript
 
