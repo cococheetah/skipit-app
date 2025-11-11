@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'active_membership_banner.dart';
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({super.key, required this.child});
@@ -24,7 +25,9 @@ class AppScaffold extends StatelessWidget {
     final currentIndex = _indexForLocation(location);
 
     return Scaffold(
-      body: SafeArea(child: child),
+      body: SafeArea(
+        child: child,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: currentIndex,
         onDestinationSelected: (i) => context.go(_tabs[i].path),
@@ -43,3 +46,4 @@ class _TabItem {
   final String label;
   const _TabItem({required this.path, required this.icon, required this.label});
 }
+
