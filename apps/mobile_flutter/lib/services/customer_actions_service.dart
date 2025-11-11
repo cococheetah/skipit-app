@@ -7,16 +7,13 @@ class CustomerActions {
   final String _joinQueueUrl =
       'https://us-central1-skipit-flutter.cloudfunctions.net/joinQueue';
 
-  final String _leaveQueueUrl =
-      'https://us-central1-skipit-flutter.cloudfunctions.net/leaveQueue';
-
   Future<void> joinQueue(String queueId) async {
     final callable = _functions.httpsCallableFromUrl(_joinQueueUrl);
     await callable.call({'queueId': queueId});
   }
 
   Future<void> leaveQueue(String queueId) async {
-    final callable = _functions.httpsCallableFromUrl(_leaveQueueUrl);
+    final callable = FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('leaveQueue');
     await callable.call({'queueId': queueId});
   }
 }

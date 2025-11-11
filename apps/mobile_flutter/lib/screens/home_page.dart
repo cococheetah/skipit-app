@@ -4,9 +4,11 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import '../models/queue_item.dart';
 import '../services/customer_actions_service.dart';
+import '../services/customer_queue_service.dart';
 
 class HomePage extends StatefulWidget {
   final String userName;
@@ -20,6 +22,18 @@ class HomePage extends StatefulWidget {
 
   @override
   State<HomePage> createState() => _HomePageState();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [
+        _HeroCard(),
+        SizedBox(height: 16),
+        _CurrentQueuesSection(), // 🔹 lives only on Home
+      ],
+    );
+  }
 }
 
 class _HomePageState extends State<HomePage>
@@ -477,10 +491,46 @@ class _HomePageState extends State<HomePage>
                       size: 22,
                     ),
                   ),
-                  Icon(
-                    Icons.more_vert_rounded,
-                    color: isFeatured ? Colors.white : Colors.grey[400],
-                    size: 20,
+                  PopupMenuButton<String>(
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      color: isFeatured ? Colors.white : Colors.grey[400],
+                      size: 20,
+                    ),
+                    onSelected: (value) async {
+                      if (value == 'leave') {
+                        try {
+                          await CustomerQueueService().leaveQueue(item.id);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('You left the queue.')),
+                            );
+                          }
+                        } on FirebaseFunctionsException catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Failed to leave queue: ${e.code} ${e.message ?? ''}',
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Unexpected error: $e')),
+                            );
+                          }
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem<String>(
+                        value: 'leave',
+                        child: Text('Leave queue'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1271,6 +1321,111 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
               )
             : null,
         onTap: () => Navigator.of(context).pop(q),
+      ),
+    );
+  }
+}
+
+class _CurrentQueuesSection extends StatelessWidget {
+  const _CurrentQueuesSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const SizedBox.shrink();
+
+    final firestore = FirebaseFirestore.instance;
+
+    final stream = firestore
+        .collectionGroup('members')
+        .where('userId', isEqualTo: uid)
+        .where('status', whereIn: ['waiting', 'called', 'left'])
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: stream,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()));
+        }
+        if (!snap.hasData || snap.data!.docs.isEmpty) {
+          return const Text("Current Queues (0)");
+        }
+
+        final docs = snap.data!.docs;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Current Queues (${docs.length})", style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ...docs.map((m) => _QueueCardFromMemberDoc(memberDoc: m)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _QueueCardFromMemberDoc extends StatelessWidget {
+  const _QueueCardFromMemberDoc({required this.memberDoc});
+  final QueryDocumentSnapshot<Map<String, dynamic>> memberDoc;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = memberDoc.data();
+    final status = (data['status'] as String?) ?? 'waiting';
+    // extract queueId from path skipit-queues/{queueId}/members/{uid}
+    final segments = memberDoc.reference.path.split('/');
+    final queueId = segments.length >= 2 ? segments[1] : 'unknown';
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ListTile(
+        leading: const Icon(Icons.restaurant),
+        title: Text(data['queueName'] ?? 'Cafe'), // optional: denormalize name on join
+        subtitle: Text('Status: $status'),
+        trailing: PopupMenuButton<String>(
+          onSelected: (v) async {
+            if (v == 'leave') {
+              try {
+                await CustomerQueueService().leaveQueue(queueId);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Left queue')));
+                }
+              } on FirebaseFunctionsException catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Failed to leave: ${e.code} ${e.message ?? ''}')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Failed to leave: $e')));
+                }
+              }
+            }
+          },
+          itemBuilder: (c) => const [
+            PopupMenuItem(value: 'leave', child: Text('Leave queue')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  const _HeroCard();
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.schedule),
+        title: const Text('Welcome!'),
+        subtitle: const Text('Join queues and track your wait times in real time.'),
+        trailing: IconButton(icon: const Icon(Icons.alarm), onPressed: () {}),
       ),
     );
   }

@@ -20,9 +20,17 @@ class CustomerQueueService {
   }
 
   Future<Map<String, dynamic>> leaveQueue(String queueId) async {
-    final fn = _functions.httpsCallable('leaveQueue');
+    final fn = FirebaseFunctions.instanceFor(region: 'us-central1').httpsCallable('leaveQueue');
     final res = await fn.call({'queueId': queueId});
     return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchMyActiveMemberships(String uid) {
+    return _firestore
+        .collectionGroup('members')
+        .where('userId', isEqualTo: uid)
+        .where('status', whereIn: ['waiting', 'called', 'left'])
+        .snapshots();
   }
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> watchMyMembership(
