@@ -1,7 +1,5 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../data/mock_data.dart';
-import '../models/queue_item.dart';
 import '../models/favorite_queue_item.dart';
 
 class FavoritesPage extends StatefulWidget {

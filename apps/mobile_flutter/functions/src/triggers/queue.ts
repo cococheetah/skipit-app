@@ -4,7 +4,9 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import type { firestore } from "firebase-admin";
 import { Message } from "firebase-admin/messaging";
 
-
+if (!admin.apps.length) {
+  admin.initializeApp();
+}
 const db = getFirestore();
 
 type MemberDoc = {
@@ -21,7 +23,7 @@ async function recomputePositionsAndStats(
   changedMemberId?: string,
   before?: MemberDoc
 ) {
-  const qRef = db.collection("queues").doc(queueId);
+  const qRef = db.collection("skipit-queues").doc(queueId);
   const membersCol = qRef.collection("members");
 
   // Get all waiting members ordered by joinedAt
@@ -110,7 +112,7 @@ async function notifyEnteringTopN(
 }
 
 export const onMembersWrite = onDocumentWritten(
-  "queues/{queueId}/members/{memberId}",
+  "skipit-queues/{queueId}/members/{memberId}",
   async (event) => {
     const { queueId, memberId } = event.params as {
       queueId: string;

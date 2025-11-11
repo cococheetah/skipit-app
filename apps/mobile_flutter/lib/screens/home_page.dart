@@ -1,12 +1,16 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../models/queue_item.dart';
-import '../data/mock_data.dart';
-import 'dart:ui';
+import '../services/customer_actions_service.dart';
 
 class HomePage extends StatefulWidget {
   final String userName;
-  final List<String> queues;
+  final List<String> queues; // initial known queues (ids or names)
 
   const HomePage({
     super.key,
@@ -18,15 +22,28 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
+class _HomePageState extends State<HomePage>
+    with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
 
+  final _customerActions = CustomerActions();
+
+  // all queues from Firestore
+  final List<QueueItem> _allQueues = [];
+
+  // queue IDs this user is currently in (waiting/called)
   final Set<String> _joinedIds = {};
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _queuesSub;
+  StreamSubscription<QuerySnapshot>? _membershipSub;
+
+  bool _loadingQueues = true;
 
   @override
   void initState() {
     super.initState();
+
     _controller = AnimationController(
       duration: const Duration(milliseconds: 800),
       vsync: this,
@@ -37,18 +54,129 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
     _controller.forward();
 
-    final namesOrIds = widget.queues.toSet();
-    for (final q in mockQueueItems) {
-      if (namesOrIds.contains(q.id) || namesOrIds.contains(q.name)) {
-        _joinedIds.add(q.id);
-      }
-    }
+    // seed with whatever was passed in (treat as queueIds)
+    _joinedIds.addAll(widget.queues);
+
+    _listenToQueues();
+    _listenToJoinedQueues();
   }
 
   @override
   void dispose() {
+    _queuesSub?.cancel();
+    _membershipSub?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  // listen to skipit-queues for live queue data
+  void _listenToQueues() {
+    _queuesSub = FirebaseFirestore.instance
+        .collection('skipit-queues')
+        .orderBy('name')
+        .snapshots()
+        .listen((snapshot) {
+      final items = snapshot.docs.map(_queueFromDoc).toList();
+      if (!mounted) return;
+      setState(() {
+        _allQueues
+          ..clear()
+          ..addAll(items);
+        _loadingQueues = false;
+      });
+    }, onError: (e) {
+      // if this breaks, we at least stop the spinner
+      if (!mounted) return;
+      _loadingQueues = false;
+    });
+  }
+
+  // listen to membership for this user
+  void _listenToJoinedQueues() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final uid = user.uid;
+
+    _membershipSub = FirebaseFirestore.instance
+        .collectionGroup('members')
+        .where('userId', isEqualTo: uid)
+        .snapshots()
+        .listen((snapshot) {
+      final ids = <String>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final status = data['status'];
+        if (status == 'waiting' || status == 'called') {
+          final queueRef = doc.reference.parent.parent;
+          if (queueRef != null) {
+            ids.add(queueRef.id);
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _joinedIds
+          ..clear()
+          ..addAll(ids);
+      });
+    }, onError: (e) {
+      // if the query fails, keep whatever we had
+    });
+  }
+
+  // map Firestore doc -> QueueItem used by UI
+  QueueItem _queueFromDoc(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data();
+
+    final waitingCount = (data['waitingCount'] ?? 0) as int;
+    final avgRaw =
+        (data['avgServiceRatePerMin'] ?? data['averageServiceSeconds']);
+
+    final String waitTime = _formatWaitTime(waitingCount, avgRaw);
+
+    return QueueItem(
+      id: doc.id,
+      name: (data['name'] ?? 'Unnamed') as String,
+      category: (data['category'] ?? 'Queue') as String,
+      waitTime: waitTime,
+      imageUrl: (data['imageUrl'] ??
+              'https://images.unsplash.com/photo-1529070538774-1843cb3265df?auto=format&fit=crop&w=800')
+          as String,
+      rating: (data['rating'] is int || data['rating'] is double)
+          ? (data['rating'] as num).toDouble()
+          : 4.5,
+      location: (data['location'] ?? '') as String,
+      isPopular: (data['isPopular'] ?? false) as bool,
+      description: (data['description'] ?? '') as String,
+      isFavorite: false,
+      currentQueueSize: waitingCount,
+      isOpen: ((data['status'] ?? 'open') == 'open') &&
+          ((data['isOpen'] ?? true) == true),
+    );
+  }
+
+  // simple ETA label from waitingCount + avg service
+  String _formatWaitTime(int waitingCount, Object? avg) {
+    if (waitingCount <= 0) return 'No wait';
+    if (avg is num && avg > 0) {
+      double minutesPerPerson;
+      if (avg > 20) {
+        // assume seconds per person
+        minutesPerPerson = avg / 60.0;
+      } else {
+        // assume customers served per minute
+        minutesPerPerson = 1.0 / avg;
+      }
+      final est = (waitingCount * minutesPerPerson).ceil();
+      if (est <= 1) return '~1 min';
+      if (est <= 5) return '1–5 min';
+      if (est <= 15) return '5–15 min';
+      if (est <= 30) return '15–30 min';
+      return '$est+ min';
+    }
+    return '—';
   }
 
   String _nameFromEmail(String? email) {
@@ -73,18 +201,16 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ? widget.userName
                 : _nameFromEmail(fbUser?.email));
 
+    // queues the user is currently in
     final joinedItems =
-        mockQueueItems.where((q) => _joinedIds.contains(q.id)).toList();
+        _allQueues.where((q) => _joinedIds.contains(q.id)).toList();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: Padding(
-          padding: const EdgeInsets.all(12.0),
-
-        ),
+        leading: const SizedBox.shrink(),
         title: const Text(
           'Home',
           style: TextStyle(
@@ -98,6 +224,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           Padding(
             padding: const EdgeInsets.all(12.0),
             child: Container(
+              width: 32,
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -109,7 +236,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                 ],
               ),
-              
             ),
           ),
         ],
@@ -152,7 +278,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-
                 Text(
                   'Hi $effectiveName!',
                   style: const TextStyle(
@@ -172,7 +297,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
                 const SizedBox(height: 20),
 
-                
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -196,17 +320,17 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            const Text(
                               'Welcome!',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
-                                color: const Color(0xFF0C3C82),
+                                color: Color(0xFF0C3C82),
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Join queues and track your wait times',
+                              'Join queues and track your wait times in real time.',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: Colors.grey[600],
@@ -249,7 +373,14 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ),
                 const SizedBox(height: 16),
 
-                if (joinedItems.isEmpty)
+                if (_loadingQueues)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 40),
+                      child: CircularProgressIndicator(),
+                    ),
+                  )
+                else if (joinedItems.isEmpty)
                   _buildEmptyState()
                 else
                   GridView.builder(
@@ -273,7 +404,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         builder: (context, value, child) {
                           return Transform.scale(
                             scale: value,
-                            child: Opacity(opacity: value, child: child),
+                            child: Opacity(
+                              opacity: value,
+                              child: child,
+                            ),
                           );
                         },
                         child: _buildQueueCard(item, index),
@@ -301,8 +435,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () {
-        },
+        onTap: () => _showQueueActions(item),
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(14),
@@ -328,6 +461,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // top row
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -350,9 +484,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                 ],
               ),
-
               const SizedBox(height: 10),
 
+              // image
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: AspectRatio(
@@ -377,8 +511,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.star_rounded,
-                                  size: 14, color: Color(0xFFFFD166)),
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 14,
+                                color: Color(0xFFFFD166),
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 item.rating.toStringAsFixed(1),
@@ -458,7 +595,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   ),
                   const Spacer(),
                   Text(
-                    '${(item.currentQueueSize ?? 0).clamp(0, 99)} in line',
+                    '${(item.currentQueueSize ?? 0).clamp(0, 999)} in line',
                     style: TextStyle(
                       fontSize: 11,
                       color: subtitleColor,
@@ -468,6 +605,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 ],
               ),
               const SizedBox(height: 6),
+
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
@@ -545,7 +683,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
   }
 
-  // ==== Add Queue Sheet  ====
+  // ==== Add Queue Sheet ====
 
   void _openAddQueueSheet(BuildContext context) {
     final partyCtrl = TextEditingController();
@@ -581,7 +719,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                         borderRadius:
                             BorderRadius.vertical(top: Radius.circular(24)),
                       ),
-                      child: _PlacePickerSheet(items: mockQueueItems),
+                      child: _PlacePickerSheet(items: _allQueues),
                     ),
                   );
                   if (result != null) setLocal(() => selected = result);
@@ -613,6 +751,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       ),
                       const SizedBox(height: 20),
 
+                      // place picker
                       InkWell(
                         onTap: pickPlace,
                         borderRadius: BorderRadius.circular(16),
@@ -633,7 +772,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0C3C82).withOpacity(0.1),
+                                  color:
+                                      const Color(0xFF0C3C82).withOpacity(0.1),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Icon(
@@ -714,6 +854,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       ),
                       const SizedBox(height: 16),
 
+                      // party size
                       Container(
                         decoration: BoxDecoration(
                           color: const Color(0xFFF5F7FA),
@@ -758,11 +899,12 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               borderRadius: BorderRadius.circular(16),
                             ),
                           ),
-                          onPressed: () {
+                          onPressed: () async {
                             if (selected == null) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: const Text('Please choose a place.'),
+                                  content:
+                                      const Text('Please choose a place.'),
                                   backgroundColor: const Color(0xFF0C3C82),
                                   behavior: SnackBarBehavior.floating,
                                   shape: RoundedRectangleBorder(
@@ -773,26 +915,48 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                               return;
                             }
 
-                            setState(() {
-                              _joinedIds.add(selected!.id);
-                            });
-                            final size = int.tryParse(partyCtrl.text.trim());
-                            Navigator.of(sheetContext).pop();
+                            final size =
+                                int.tryParse(partyCtrl.text.trim());
 
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Queued at ${selected!.name} • '
-                                  '${size != null ? '$size people • ' : ''}'
-                                  'Wait: ${selected!.waitTime}',
+                            try {
+                              await _customerActions
+                                  .joinQueue(selected!.id);
+
+                              if (mounted) {
+                                setState(() {
+                                  _joinedIds.add(selected!.id);
+                                });
+                              }
+
+                              Navigator.of(sheetContext).pop();
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Queued at ${selected!.name}'
+                                    '${size != null ? ' • $size people' : ''}'
+                                    ' • Wait: ${selected!.waitTime}',
+                                  ),
+                                  backgroundColor: const Color(0xFF0C3C82),
+                                  behavior: SnackBarBehavior.floating,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                                backgroundColor: const Color(0xFF0C3C82),
-                                behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                              );
+                            } catch (e) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content:
+                                      Text('Failed to join queue: $e'),
+                                  backgroundColor: Colors.redAccent,
+                                  behavior: SnackBarBehavior.floating,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            }
                           },
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -820,8 +984,113 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       },
     );
   }
-}
 
+  void _showQueueActions(QueueItem item) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                item.name,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF2D3142),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'You are currently in this queue.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey[600],
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.logout_rounded, size: 20),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.redAccent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    elevation: 0,
+                  ),
+                  onPressed: () async {
+                    Navigator.of(sheetContext).pop();
+                    try {
+                      await _customerActions.leaveQueue(item.id);
+
+                      if (mounted) {
+                        setState(() {
+                          _joinedIds.remove(item.id);
+                        });
+                      }
+
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Left queue at ${item.name}'),
+                          backgroundColor: Colors.redAccent,
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      );
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to leave queue: $e'),
+                          backgroundColor: Colors.redAccent,
+                          behavior: SnackBarBehavior.floating,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  label: const Text(
+                    'Leave queue',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _PlacePickerSheet extends StatefulWidget {
   final List<QueueItem> items;
@@ -837,7 +1106,8 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
   @override
   Widget build(BuildContext context) {
     final filtered = widget.items
-        .where((q) => q.name.toLowerCase().contains(_query.toLowerCase().trim()))
+        .where((q) =>
+            q.name.toLowerCase().contains(_query.toLowerCase().trim()))
         .toList();
 
     final favorites = filtered.where((q) => q.isPopular).toList();
@@ -891,14 +1161,14 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
               ),
             ),
             const SizedBox(height: 16),
-
             Flexible(
               child: ListView(
                 shrinkWrap: true,
                 children: [
                   if (favorites.isNotEmpty) ...[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                      padding:
+                          const EdgeInsets.fromLTRB(8, 12, 8, 12),
                       child: Row(
                         children: const [
                           Icon(
@@ -922,7 +1192,8 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
                     const SizedBox(height: 8),
                   ],
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                    padding:
+                        const EdgeInsets.fromLTRB(8, 12, 8, 12),
                     child: Row(
                       children: const [
                         Icon(
@@ -960,7 +1231,8 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
         color: const Color(0xFFF5F7FA),
       ),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Container(
           width: 56,
           height: 56,

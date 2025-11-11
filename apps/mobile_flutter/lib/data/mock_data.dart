@@ -2,7 +2,7 @@ import '../models/queue_item.dart';
 
 const mockQueueItems = <QueueItem>[
   QueueItem(
-    id: '1',
+    id: 'cafe', // must match Firestore ID
     name: 'Cafe',
     category: 'Restaurant',
     waitTime: '15–20 min',
@@ -15,7 +15,7 @@ const mockQueueItems = <QueueItem>[
     isOpen: true,
   ),
   QueueItem(
-    id: '2',
+    id: 'some_gym',
     name: 'Some Gym',
     category: 'Gym',
     waitTime: '5–10 min',

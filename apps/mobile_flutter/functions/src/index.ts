@@ -11,8 +11,8 @@ import * as functions from "firebase-functions/v2/https";
 import * as admin from "firebase-admin";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
-export * from "./callables/queues";
-export * from "./triggers/queues"; 
+//export * from "./callables/queues";
+export * from "./triggers/queue";
 
 // Start writing functions
 // https://firebase.google.com/docs/functions/typescript
@@ -28,107 +28,159 @@ export * from "./triggers/queues";
 // In the v1 API, each function can only serve one request per container, so
 // this will be the maximum concurrent request count.
 
-admin.initializeApp();
+if (!admin.apps.length) {
+  admin.initializeApp();
+}
 const db = getFirestore();
+
+// ==== CUSTOMER JOIN / LEAVE ====
 
 type JoinPayload = { queueId: string };
 
 export const joinQueue = functions.onCall<JoinPayload>(async (req) => {
   const uid = req.auth?.uid;
-  if (!uid) throw new functions.HttpsError("unauthenticated", "Sign in");
+  if (!uid) {
+    throw new functions.HttpsError("unauthenticated", "Sign in");
+  }
+
   const { queueId } = req.data || {};
-  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+  if (!queueId) {
+    throw new functions.HttpsError("invalid-argument", "queueId required");
+  }
 
-  const queueRef = db.collection("queues").doc(queueId);
+  // Use "skipit-queues" to match Firestore
+  const queueRef = db.collection("skipit-queues").doc(queueId);
+
+  // Check queue exists (outside any transaction)
+  const qSnap = await queueRef.get();
+  if (!qSnap.exists) {
+    throw new functions.HttpsError("not-found", "Queue missing");
+  }
+
   const memberRef = queueRef.collection("members").doc(uid);
+  const mSnap = await memberRef.get();
 
-  return await db.runTransaction(async (tx) => {
-    const [qSnap, mSnap] = await Promise.all([tx.get(queueRef), tx.get(memberRef)]);
-    if (!qSnap.exists) throw new functions.HttpsError("not-found", "Queue missing");
+  // Already waiting -> just return
+  if (mSnap.exists && mSnap.get("status") === "waiting") {
+    return { status: "already_waiting" };
+  }
 
-    if (mSnap.exists && mSnap.get("status") === "waiting") {
-      return { status: "already_waiting" };
-    }
+  // Count current waiting
+  const waitingSnap = await queueRef
+    .collection("members")
+    .where("status", "==", "waiting")
+    .get();
 
-    // Count current waiting members
-    const waitingSnap = await tx.get(
-      queueRef.collection("members").where("status", "==", "waiting")
-    );
-    const position = waitingSnap.size + 1;
+  const position = waitingSnap.size + 1;
 
-    tx.set(memberRef, {
+  // Write membership (include userId for your listener)
+  await memberRef.set(
+    {
+      userId: uid,
       joinedAt: FieldValue.serverTimestamp(),
       position,
       status: "waiting",
-    }, { merge: true });
+    },
+    { merge: true }
+  );
 
-    // Optional: bump waitingCount (denormalized)
-    tx.set(queueRef, { waitingCount: FieldValue.increment(1), lastUpdated: FieldValue.serverTimestamp() }, { merge: true });
+  // Update denormalized stats
+  await queueRef.set(
+    {
+      waitingCount: FieldValue.increment(1),
+      lastUpdated: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
 
-    return { status: "ok", position };
-  });
+  return { status: "ok", position };
 });
 
 type LeavePayload = { queueId: string };
+
 export const leaveQueue = functions.onCall<LeavePayload>(async (req) => {
-  const uid = req.auth?.uid;
-  if (!uid) throw new functions.HttpsError("unauthenticated", "Sign in");
-  const { queueId } = req.data || {};
-  if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
+  try {
+    const uid = req.auth?.uid;
+    if (!uid) {
+      throw new functions.HttpsError("unauthenticated", "Sign in");
+    }
 
-  const memberRef = db.collection("queues").doc(queueId).collection("members").doc(uid);
-  const snap = await memberRef.get();
-  const wasWaiting = snap.exists && snap.get("status") === "waiting";
+    const { queueId } = req.data || {};
+    if (!queueId) {
+      throw new functions.HttpsError("invalid-argument", "queueId required");
+    }
 
-  await memberRef.set({ status: "left" }, { merge: true });
+    const memberRef = db
+      .collection("skipit-queues")
+      .doc(queueId)
+      .collection("members")
+      .doc(uid);
 
-  if (wasWaiting) {
-    await memberRef.parent.parent!.set(
-      { waitingCount: FieldValue.increment(-1), lastUpdated: FieldValue.serverTimestamp() },
-      { merge: true }
+    const snap = await memberRef.get();
+    const wasWaiting = snap.exists && snap.get("status") === "waiting";
+
+    await memberRef.set({ status: "left" }, { merge: true });
+
+    if (wasWaiting) {
+      const queueRef = memberRef.parent.parent; // /skipit-queues/{queueId}
+      if (queueRef) {
+        await queueRef.set(
+          {
+            waitingCount: FieldValue.increment(-1),
+            lastUpdated: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+    }
+
+    return { status: "ok" };
+  } catch (err: any) {
+    console.error("leaveQueue error", err);
+    if (err instanceof functions.HttpsError) throw err;
+    throw new functions.HttpsError(
+      "internal",
+      err?.message || "leaveQueue failed"
     );
   }
-  return { status: "ok" };
 });
 
 // Staff only (later: enforce custom claims)
 type ServePayload = { queueId: string; count?: number };
+
 export const serveNext = functions.onCall<ServePayload>(async (req) => {
   const { queueId, count = 1 } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
 
-  const qRef = db.collection("queues").doc(queueId);
+  const qRef = db.collection("skipit-queues").doc(queueId);
   const q = await qRef.get();
   if (!q.exists) throw new functions.HttpsError("not-found", "Queue missing");
 
-  const waitingQuery = qRef.collection("members")
+  const waitingQuery = qRef
+    .collection("members")
     .where("status", "==", "waiting")
     .orderBy("joinedAt", "asc")
     .limit(count);
 
   const batch = db.batch();
   const snap = await waitingQuery.get();
-  snap.forEach(doc => batch.set(doc.ref, { status: "served" }, { merge: true }));
+  snap.forEach((doc) => batch.set(doc.ref, { status: "served" }, { merge: true }));
   await batch.commit();
 
   if (snap.size > 0) {
-    await qRef.set({ waitingCount: FieldValue.increment(-snap.size), lastUpdated: FieldValue.serverTimestamp() }, { merge: true });
+    await qRef.set(
+      {
+        waitingCount: FieldValue.increment(-snap.size),
+        lastUpdated: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
   }
 
   return { served: snap.size };
 });
 
-// export const helloWorld = onRequest((request, response) => {
-//   logger.info("Hello logs!", {structuredData: true});
-//   response.send("Hello from Firebase!");
-// });
-
 // ===================== BUSINESS-SIDE QUEUE OPS =====================
-/**
- * Requires custom claims for business users, e.g.:
- *   { roles: ['business'], businessId: '<your-biz-id>' }
- * Customers keep using joinQueue/leaveQueue. Business manages queues here.
- */
 
 type QueueSettings = {
   name: string;
@@ -146,23 +198,30 @@ function assertAuth(req: functions.CallableRequest<any>) {
 function assertBusiness(req: functions.CallableRequest<any>) {
   assertAuth(req);
   const token: any = req.auth!.token;
-  if (!token?.roles || !Array.isArray(token.roles) || !token.roles.includes("business")) {
+  if (
+    !token?.roles ||
+    !Array.isArray(token.roles) ||
+    !token.roles.includes("business")
+  ) {
     throw new functions.HttpsError("permission-denied", "Business role required.");
   }
 }
 
-// Create a new queue document at /queues/{queueId}
+// create a new queue document at /skipit-queues/{queueId} // go to our Firestore to see format and stuff
 export const createQueue = functions.onCall(async (req) => {
   assertBusiness(req);
-  const { name, averageServiceSeconds = 300, maxPartySize = 6 } =
-    (req.data?.settings ?? {}) as QueueSettings;
+  const {
+    name,
+    averageServiceSeconds = 300,
+    maxPartySize = 6,
+  } = (req.data?.settings ?? {}) as QueueSettings;
 
   if (!name || typeof name !== "string") {
     throw new functions.HttpsError("invalid-argument", "settings.name is required");
   }
 
   const token: any = req.auth!.token;
-  const queueRef = db.collection("queues").doc();
+  const queueRef = db.collection("skipit-queues").doc();
   const now = FieldValue.serverTimestamp();
 
   const payload = {
@@ -181,7 +240,7 @@ export const createQueue = functions.onCall(async (req) => {
   return { queueId: queueRef.id, ...payload };
 });
 
-// Update limited queue settings (name, averageServiceSeconds, maxPartySize, status)
+// update limited queue settings
 export const updateQueueSettings = functions.onCall(async (req) => {
   assertBusiness(req);
   const { queueId, patch } = req.data as {
@@ -198,49 +257,45 @@ export const updateQueueSettings = functions.onCall(async (req) => {
     "maxPartySize",
     "status",
   ];
-  const update: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+  const update: Record<string, unknown> = {
+    updatedAt: FieldValue.serverTimestamp(),
+  };
   for (const k of allowed) {
     if (k in (patch ?? {})) update[k] = (patch as any)[k];
   }
 
-  await db.doc(`queues/${queueId}`).update(update);
+  await db.doc(`skipit-queues/${queueId}`).update(update);
   return { ok: true };
 });
 
-// Flip queue status to 'open'
 export const openQueue = functions.onCall(async (req) => {
   assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
-  await db.doc(`queues/${queueId}`).update({
+  await db.doc(`skipit-queues/${queueId}`).update({
     status: "open",
     updatedAt: FieldValue.serverTimestamp(),
   });
   return { ok: true };
 });
 
-// Flip queue status to 'closed'
 export const closeQueue = functions.onCall(async (req) => {
   assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
-  await db.doc(`queues/${queueId}`).update({
+  await db.doc(`skipit-queues/${queueId}`).update({
     status: "closed",
     updatedAt: FieldValue.serverTimestamp(),
   });
   return { ok: true };
 });
 
-/**
- * Call the next waiting member (oldest by joinedAt) and mark as 'called'.
- * This is different from `serveNext` which marks 'served'.
- */
 export const callNext = functions.onCall(async (req) => {
   assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
 
-  const qRef = db.doc(`queues/${queueId}`);
+  const qRef = db.doc(`skipit-queues/${queueId}`);
   const waitingQuery = qRef
     .collection("members")
     .where("status", "==", "waiting")
@@ -259,11 +314,13 @@ export const callNext = functions.onCall(async (req) => {
       status: "called",
       calledAt: FieldValue.serverTimestamp(),
     });
-    // decrement denormalized waitingCount
     tx.set(
       qRef,
-      { waitingCount: FieldValue.increment(-1), lastUpdated: FieldValue.serverTimestamp() },
-      { merge: true },
+      {
+        waitingCount: FieldValue.increment(-1),
+        lastUpdated: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
     );
   });
 
@@ -271,15 +328,12 @@ export const callNext = functions.onCall(async (req) => {
   return { member: { id: updated.id, ...updated.data() } };
 });
 
-/**
- * Return queue metadata + counts + rough ETA (waiting * avgSrv / 60).
- */
 export const peekQueue = functions.onCall(async (req) => {
   assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
 
-  const qRef = db.doc(`queues/${queueId}`);
+  const qRef = db.doc(`skipit-queues/${queueId}`);
   const [qSnap, waitingSnap, calledSnap] = await Promise.all([
     qRef.get(),
     qRef.collection("members").where("status", "==", "waiting").get(),
@@ -300,5 +354,3 @@ export const peekQueue = functions.onCall(async (req) => {
     etaMinutes,
   };
 });
-
-
