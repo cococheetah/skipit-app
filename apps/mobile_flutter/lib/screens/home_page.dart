@@ -7,6 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../models/queue_item.dart';
+import '../data/mock_data.dart';
 import '../services/customer_actions_service.dart';
 import '../services/customer_queue_service.dart';
 
@@ -22,18 +23,6 @@ class HomePage extends StatefulWidget {
 
   @override
   State<HomePage> createState() => _HomePageState();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: const [
-        _HeroCard(),
-        SizedBox(height: 16),
-        _CurrentQueuesSection(), // 🔹 lives only on Home
-      ],
-    );
-  }
 }
 
 class _HomePageState extends State<HomePage>
@@ -42,17 +31,12 @@ class _HomePageState extends State<HomePage>
   late Animation<double> _fadeAnimation;
 
   final _customerActions = CustomerActions();
+  final _queueService = CustomerQueueService();
 
-  // all queues from Firestore
+  // all queues from Firestore (for the Place Picker)
   final List<QueueItem> _allQueues = [];
 
-  // queue IDs this user is currently in (waiting/called)
-  final Set<String> _joinedIds = {};
-
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _queuesSub;
-  StreamSubscription<QuerySnapshot>? _membershipSub;
-
-  bool _loadingQueues = true;
 
   @override
   void initState() {
@@ -68,22 +52,17 @@ class _HomePageState extends State<HomePage>
     );
     _controller.forward();
 
-    // seed with whatever was passed in (treat as queueIds)
-    _joinedIds.addAll(widget.queues);
-
-    _listenToQueues();
-    _listenToJoinedQueues();
+    _listenToQueues(); // 🔹 live skipit-queues for the place picker
   }
 
   @override
   void dispose() {
     _queuesSub?.cancel();
-    _membershipSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  // listen to skipit-queues for live queue data
+  // listen to skipit-queues for live queue data (for Add Queue sheet)
   void _listenToQueues() {
     _queuesSub = FirebaseFirestore.instance
         .collection('skipit-queues')
@@ -96,49 +75,14 @@ class _HomePageState extends State<HomePage>
         _allQueues
           ..clear()
           ..addAll(items);
-        _loadingQueues = false;
       });
     }, onError: (e) {
       // if this breaks, we at least stop the spinner
-      if (!mounted) return;
-      _loadingQueues = false;
+      debugPrint('Error loading queues: $e');
     });
   }
 
-  // listen to membership for this user
-  void _listenToJoinedQueues() {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    final uid = user.uid;
-
-    _membershipSub = FirebaseFirestore.instance
-        .collectionGroup('members')
-        .where('userId', isEqualTo: uid)
-        .snapshots()
-        .listen((snapshot) {
-      final ids = <String>{};
-      for (final doc in snapshot.docs) {
-        final data = doc.data() as Map<String, dynamic>;
-        final status = data['status'];
-        if (status == 'waiting' || status == 'called') {
-          final queueRef = doc.reference.parent.parent;
-          if (queueRef != null) {
-            ids.add(queueRef.id);
-          }
-        }
-      }
-      if (!mounted) return;
-      setState(() {
-        _joinedIds
-          ..clear()
-          ..addAll(ids);
-      });
-    }, onError: (e) {
-      // if the query fails, keep whatever we had
-    });
-  }
-
-  // map Firestore doc -> QueueItem used by UI
+  // map Firestore doc -> QueueItem used by UI (for place picker)
   QueueItem _queueFromDoc(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) {
@@ -205,6 +149,18 @@ class _HomePageState extends State<HomePage>
     return 'Good Evening';
   }
 
+  /// build the queues the user is currently in, using **mockQueueItems**,
+  /// similar to how Favorites builds from mock data + Firebase IDs.
+  List<QueueItem> _buildJoinedQueues(Set<String> joinedIds) {
+    final joined = mockQueueItems
+        .where((item) => joinedIds.contains(item.id))
+        .toList();
+
+    // sort by name
+    joined.sort((a, b) => a.name.compareTo(b.name));
+    return joined;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fbUser = FirebaseAuth.instance.currentUser;
@@ -214,10 +170,6 @@ class _HomePageState extends State<HomePage>
             : (widget.userName.isNotEmpty
                 ? widget.userName
                 : _nameFromEmail(fbUser?.email));
-
-    // queues the user is currently in
-    final joinedItems =
-        _allQueues.where((q) => _joinedIds.contains(q.id)).toList();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
@@ -292,6 +244,7 @@ class _HomePageState extends State<HomePage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // greeting
                 Text(
                   'Hi $effectiveName!',
                   style: const TextStyle(
@@ -311,6 +264,7 @@ class _HomePageState extends State<HomePage>
                 ),
                 const SizedBox(height: 20),
 
+                // hero card
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -372,62 +326,138 @@ class _HomePageState extends State<HomePage>
                 ),
                 const SizedBox(height: 28),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Current Queues (${joinedItems.length})',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF2D3142),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                if (_loadingQueues)
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40),
-                      child: CircularProgressIndicator(),
-                    ),
-                  )
-                else if (joinedItems.isEmpty)
+                // Current queues section using /users/{uid}/memberships + mock data
+                if (fbUser == null)
                   _buildEmptyState()
                 else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.85,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
-                    itemCount: joinedItems.length,
-                    itemBuilder: (context, index) {
-                      final item = joinedItems[index];
-                      return TweenAnimationBuilder<double>(
-                        duration:
-                            Duration(milliseconds: 400 + (index * 100)),
-                        tween: Tween(begin: 0.0, end: 1.0),
-                        curve: Curves.easeOutBack,
-                        builder: (context, value, child) {
-                          return Transform.scale(
-                            scale: value,
-                            child: Opacity(
-                              opacity: value,
-                              child: child,
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    // 🔹 Directly read from users/{uid}/memberships (no filters)
+                    stream: FirebaseFirestore.instance
+                        .collection('users')
+                        .doc(fbUser.uid)
+                        .collection('memberships')
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      // ---- DEBUG: show Firestore errors clearly ----
+                      if (snapshot.hasError) {
+                        return Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            'Error loading memberships: ${snapshot.error}',
+                            style: const TextStyle(color: Colors.redAccent),
+                          ),
+                        );
+                      }
+
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 40),
+                            child: CircularProgressIndicator(),
+                          ),
+                        );
+                      }
+
+                      final docs = snapshot.data?.docs ?? [];
+
+                      // 🔹 If Firestore truly has zero docs, show 0 state
+                      if (docs.isEmpty) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Current Queues (0)',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF2D3142),
+                              ),
                             ),
-                          );
-                        },
-                        child: _buildQueueCard(item, index),
+                            const SizedBox(height: 16),
+                            _buildEmptyState(),
+                          ],
+                        );
+                      }
+
+                      // ---- Collect queue IDs from BOTH doc.id and the queueId field ----
+                      final idsFromDocId = docs.map((d) => d.id).toSet();
+
+                      final idsFromField = docs
+                          .map((d) => d.data()['queueId'] as String?)
+                          .whereType<String>()
+                          .toSet();
+
+                      final joinedIds = <String>{}
+                        ..addAll(idsFromDocId)
+                        ..addAll(idsFromField);
+
+                      // Build UI from mockQueueItems, filtered by membership IDs
+                      final joinedItems = mockQueueItems
+                          .where((item) => joinedIds.contains(item.id))
+                          .toList()
+                        ..sort((a, b) => a.name.compareTo(b.name));
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Current Queues (${joinedItems.length})',
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF2D3142),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          if (joinedItems.isEmpty) ...[
+                            // DEBUG: show what Firestore returned vs what mock has
+                            Text(
+                              'Firestore memberships found: ${docs.length}\n'
+                              'IDs from Firestore: ${joinedIds.join(', ')}\n'
+                              'But none matched mockQueueItems.id',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.redAccent,
+                              ),
+                            ),
+                          ] else
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                childAspectRatio: 0.85,
+                                crossAxisSpacing: 16,
+                                mainAxisSpacing: 16,
+                              ),
+                              itemCount: joinedItems.length,
+                              itemBuilder: (context, index) {
+                                final item = joinedItems[index];
+                                return TweenAnimationBuilder<double>(
+                                  duration:
+                                      Duration(milliseconds: 400 + (index * 100)),
+                                  tween: Tween(begin: 0.0, end: 1.0),
+                                  curve: Curves.easeOutBack,
+                                  builder: (context, value, child) {
+                                    return Transform.scale(
+                                      scale: value,
+                                      child: Opacity(
+                                        opacity: value,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: _buildQueueCard(item, index),
+                                );
+                              },
+                            ),
+                        ],
                       );
                     },
-                  ),
+                  )
+
               ],
             ),
           ),
@@ -500,10 +530,12 @@ class _HomePageState extends State<HomePage>
                     onSelected: (value) async {
                       if (value == 'leave') {
                         try {
-                          await CustomerQueueService().leaveQueue(item.id);
+                          await CustomerQueueService()
+                              .leaveQueue(item.id);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('You left the queue.')),
+                              const SnackBar(
+                                  content: Text('You left the queue.')),
                             );
                           }
                         } on FirebaseFunctionsException catch (e) {
@@ -519,7 +551,9 @@ class _HomePageState extends State<HomePage>
                         } catch (e) {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Unexpected error: $e')),
+                              SnackBar(
+                                  content:
+                                      Text('Unexpected error: $e')),
                             );
                           }
                         }
@@ -801,7 +835,7 @@ class _HomePageState extends State<HomePage>
                       ),
                       const SizedBox(height: 20),
 
-                      // place picker
+                      // place picker (uses skipit-queues via _allQueues)
                       InkWell(
                         onTap: pickPlace,
                         borderRadius: BorderRadius.circular(16),
@@ -972,12 +1006,6 @@ class _HomePageState extends State<HomePage>
                               await _customerActions
                                   .joinQueue(selected!.id);
 
-                              if (mounted) {
-                                setState(() {
-                                  _joinedIds.add(selected!.id);
-                                });
-                              }
-
                               Navigator.of(sheetContext).pop();
 
                               ScaffoldMessenger.of(context).showSnackBar(
@@ -1095,12 +1123,6 @@ class _HomePageState extends State<HomePage>
                     Navigator.of(sheetContext).pop();
                     try {
                       await _customerActions.leaveQueue(item.id);
-
-                      if (mounted) {
-                        setState(() {
-                          _joinedIds.remove(item.id);
-                        });
-                      }
 
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -1321,111 +1343,6 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
               )
             : null,
         onTap: () => Navigator.of(context).pop(q),
-      ),
-    );
-  }
-}
-
-class _CurrentQueuesSection extends StatelessWidget {
-  const _CurrentQueuesSection();
-
-  @override
-  Widget build(BuildContext context) {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return const SizedBox.shrink();
-
-    final firestore = FirebaseFirestore.instance;
-
-    final stream = firestore
-        .collectionGroup('members')
-        .where('userId', isEqualTo: uid)
-        .where('status', whereIn: ['waiting', 'called', 'left'])
-        .snapshots();
-
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: stream,
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return const SizedBox(height: 80, child: Center(child: CircularProgressIndicator()));
-        }
-        if (!snap.hasData || snap.data!.docs.isEmpty) {
-          return const Text("Current Queues (0)");
-        }
-
-        final docs = snap.data!.docs;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Current Queues (${docs.length})", style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            ...docs.map((m) => _QueueCardFromMemberDoc(memberDoc: m)),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _QueueCardFromMemberDoc extends StatelessWidget {
-  const _QueueCardFromMemberDoc({required this.memberDoc});
-  final QueryDocumentSnapshot<Map<String, dynamic>> memberDoc;
-
-  @override
-  Widget build(BuildContext context) {
-    final data = memberDoc.data();
-    final status = (data['status'] as String?) ?? 'waiting';
-    // extract queueId from path skipit-queues/{queueId}/members/{uid}
-    final segments = memberDoc.reference.path.split('/');
-    final queueId = segments.length >= 2 ? segments[1] : 'unknown';
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        leading: const Icon(Icons.restaurant),
-        title: Text(data['queueName'] ?? 'Cafe'), // optional: denormalize name on join
-        subtitle: Text('Status: $status'),
-        trailing: PopupMenuButton<String>(
-          onSelected: (v) async {
-            if (v == 'leave') {
-              try {
-                await CustomerQueueService().leaveQueue(queueId);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('Left queue')));
-                }
-              } on FirebaseFunctionsException catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Failed to leave: ${e.code} ${e.message ?? ''}')),
-                  );
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('Failed to leave: $e')));
-                }
-              }
-            }
-          },
-          itemBuilder: (c) => const [
-            PopupMenuItem(value: 'leave', child: Text('Leave queue')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HeroCard extends StatelessWidget {
-  const _HeroCard();
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: const Icon(Icons.schedule),
-        title: const Text('Welcome!'),
-        subtitle: const Text('Join queues and track your wait times in real time.'),
-        trailing: IconButton(icon: const Icon(Icons.alarm), onPressed: () {}),
       ),
     );
   }
