@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data/mock_data.dart';
 import '../models/favorite_queue_item.dart';
+import '../services/favorites_service.dart';
 
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
@@ -10,51 +11,10 @@ class FavoritesPage extends StatefulWidget {
 }
 
 class _FavoritesPageState extends State<FavoritesPage> {
-  late List<FavoriteQueueItem> favorites;
   final Map<String, bool> _dismissedItems = {};
+  final _favoritesService = FavoritesService.instance;
 
-  @override
-  void initState() {
-    super.initState();
-    favorites = _generateFavorites();
-    _sortFavorites();
-  }
-
-  List<FavoriteQueueItem> _generateFavorites() {
-    return mockQueueItems
-        .where((item) => item.isFavorite)
-        .map((item) {
-          final mins = _parseWaitTime(item.waitTime);
-          return FavoriteQueueItem(
-            id: item.id,
-            name: item.name,
-            category: item.category,
-            waitTime: item.waitTime,
-            imageUrl: item.imageUrl,
-            distance: '0.${(item.id.hashCode % 9) + 1} mi',
-            lastJoined: DateTime.now().subtract(Duration(days: (item.id.hashCode % 7))),
-            status: _statusFrom(mins),
-            peopleInQueue: item.currentQueueSize ?? 0,
-            isOpen: item.isOpen,
-          );
-        })
-        .toList();
-  }
-
-  void _sortFavorites() {
-    favorites.sort((a, b) {
-      if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
-
-      final s = _statusRank(a.status).compareTo(_statusRank(b.status));
-      if (s != 0) return s;
-
-      final aw = _parseWaitTime(a.waitTime);
-      final bw = _parseWaitTime(b.waitTime);
-      if (aw != bw) return aw.compareTo(bw);
-
-      return b.lastJoined.compareTo(a.lastJoined);
-    });
-  }
+  // --- helpers reused from your original code ---
 
   int _parseWaitTime(String waitTime) {
     final match = RegExp(r'(\d+)').firstMatch(waitTime);
@@ -69,10 +29,51 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   int _statusRank(QueueStatus s) {
     switch (s) {
-      case QueueStatus.open: return 0;
-      case QueueStatus.busy: return 1;
-      case QueueStatus.closedSoon: return 2;
+      case QueueStatus.open:
+        return 0;
+      case QueueStatus.busy:
+        return 1;
+      case QueueStatus.closedSoon:
+        return 2;
     }
+  }
+
+  List<FavoriteQueueItem> _buildFavorites(Set<String> favoriteIds) {
+    final favorites = mockQueueItems
+        .where((item) => favoriteIds.contains(item.id))
+        .where((item) => _dismissedItems[item.id] != true)
+        .map((item) {
+      final mins = _parseWaitTime(item.waitTime);
+      return FavoriteQueueItem(
+        id: item.id,
+        name: item.name,
+        category: item.category,
+        waitTime: item.waitTime,
+        imageUrl: item.imageUrl,
+        distance: '0.${(item.id.hashCode % 9) + 1} mi',
+        lastJoined:
+            DateTime.now().subtract(Duration(days: (item.id.hashCode % 7))),
+        status: _statusFrom(mins),
+        peopleInQueue: item.currentQueueSize ?? 0,
+        isOpen: item.isOpen,
+      );
+    }).toList();
+
+    // sort with your existing logic
+    favorites.sort((a, b) {
+      if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+
+      final s = _statusRank(a.status).compareTo(_statusRank(b.status));
+      if (s != 0) return s;
+
+      final aw = _parseWaitTime(a.waitTime);
+      final bw = _parseWaitTime(b.waitTime);
+      if (aw != bw) return aw.compareTo(bw);
+
+      return b.lastJoined.compareTo(a.lastJoined);
+    });
+
+    return favorites;
   }
 
   void _handleJoinQueue(FavoriteQueueItem item) {
@@ -88,7 +89,12 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   void _handleUnfavorite(String id) {
+    // optimistic UI
     setState(() => _dismissedItems[id] = true);
+
+    // update Firestore
+    _favoritesService.removeFavorite(id);
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Removed from favorites'),
@@ -97,7 +103,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
         action: SnackBarAction(
           label: 'Undo',
           textColor: const Color(0xFFFF6B35),
-          onPressed: () => setState(() => _dismissedItems.remove(id)),
+          onPressed: () {
+            setState(() => _dismissedItems.remove(id));
+            _favoritesService.addFavorite(id);
+          },
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
@@ -106,8 +115,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = favorites.where((f) => _dismissedItems[f.id] != true).toList();
-
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -118,22 +125,43 @@ class _FavoritesPageState extends State<FavoritesPage> {
         foregroundColor: Colors.black,
       ),
       body: SafeArea(
-        child: visible.isEmpty
-            ? _EmptyState()
-            : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                itemCount: visible.length,
-                itemBuilder: (context, i) => _FavoriteCard(
-                  item: visible[i],
+        child: StreamBuilder<Set<String>>(
+          stream: _favoritesService.favoriteIdsStream(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            final favoriteIds = snapshot.data ?? <String>{};
+            final favorites = _buildFavorites(favoriteIds);
+
+            if (favorites.isEmpty) {
+              return _EmptyState();
+            }
+
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+              itemCount: favorites.length,
+              itemBuilder: (context, i) {
+                final item = favorites[i];
+                return _FavoriteCard(
+                  item: item,
                   index: i,
-                  onJoin: () => _handleJoinQueue(visible[i]),
-                  onUnfavorite: () => _handleUnfavorite(visible[i].id),
-                ),
-              ),
+                  onJoin: () => _handleJoinQueue(item),
+                  onUnfavorite: () => _handleUnfavorite(item.id),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Empty state
+// ---------------------------------------------------------------------------
 
 class _EmptyState extends StatelessWidget {
   @override
@@ -147,18 +175,26 @@ class _EmptyState extends StatelessWidget {
             CircleAvatar(
               radius: 32,
               backgroundColor: Color(0x142563EB),
-              child: Icon(Icons.favorite_border, size: 32, color: Color(0xFF2563EB)),
+              child: Icon(Icons.favorite_border,
+                  size: 32, color: Color(0xFF2563EB)),
             ),
             SizedBox(height: 16),
-            Text('No favorites yet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            Text('No favorites yet',
+                style:
+                    TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             SizedBox(height: 4),
-            Text('Start exploring to save places', style: TextStyle(fontSize: 14, color: Color(0xFF64748B))),
+            Text('Start exploring to save places',
+                style: TextStyle(fontSize: 14, color: Color(0xFF64748B))),
           ],
         ),
       ),
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Favorite card
+// ---------------------------------------------------------------------------
 
 class _FavoriteCard extends StatefulWidget {
   final FavoriteQueueItem item;
@@ -167,6 +203,7 @@ class _FavoriteCard extends StatefulWidget {
   final VoidCallback onUnfavorite;
 
   const _FavoriteCard({
+    super.key,
     required this.item,
     required this.index,
     required this.onJoin,
@@ -177,7 +214,8 @@ class _FavoriteCard extends StatefulWidget {
   State<_FavoriteCard> createState() => _FavoriteCardState();
 }
 
-class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderStateMixin {
+class _FavoriteCardState extends State<_FavoriteCard>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _shimmer = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2000),
@@ -200,13 +238,17 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
   Color _statusColor() {
     if (!widget.item.isOpen) return const Color(0xFF94A3B8);
     switch (widget.item.status) {
-      case QueueStatus.open: return const Color(0xFF10B981);  
-      case QueueStatus.busy: return const Color(0xFFF59E0B);  
-      case QueueStatus.closedSoon: return const Color(0xFFF43F5E); 
+      case QueueStatus.open:
+        return const Color(0xFF10B981);
+      case QueueStatus.busy:
+        return const Color(0xFFF59E0B);
+      case QueueStatus.closedSoon:
+        return const Color(0xFFF43F5E);
     }
   }
 
-  String _statusText() => widget.item.isOpen ? 'Join Queue' : 'Closed';
+  String _statusText() =>
+      widget.item.isOpen ? 'Join Queue' : 'Closed';
 
   void _joinWithAnim() async {
     setState(() => _isJoining = true);
@@ -223,7 +265,8 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
       curve: Curves.easeOut,
       builder: (_, t, child) => Opacity(
         opacity: t,
-        child: Transform.translate(offset: Offset(0, 10 * (1 - t)), child: child),
+        child:
+            Transform.translate(offset: Offset(0, 10 * (1 - t)), child: child),
       ),
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -243,14 +286,22 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
             onTap: widget.item.isOpen ? _joinWithAnim : null,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 140),
-              transform: Matrix4.identity()..scale(_isPressed ? 0.98 : 1.0),
+              transform: Matrix4.identity()
+                ..scale(_isPressed ? 0.98 : 1.0),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
-                boxShadow: _isPressed 
+                border: Border.all(
+                    color: const Color(0xFFE2E8F0), width: 1),
+                boxShadow: _isPressed
                     ? []
-                    : [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))],
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.04),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        )
+                      ],
               ),
               child: Stack(
                 children: [
@@ -261,12 +312,14 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: ShaderMask(
-                            shaderCallback: (bounds) => LinearGradient(
+                            shaderCallback: (bounds) =>
+                                LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
                                 Colors.transparent,
-                                const Color(0xFF60A5FA).withOpacity(0.06), 
+                                const Color(0xFF60A5FA)
+                                    .withOpacity(0.06),
                                 Colors.transparent,
                               ],
                               stops: [
@@ -288,14 +341,24 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
                           borderRadius: BorderRadius.circular(8),
                           child: Stack(
                             children: [
-                              Image.network(widget.item.imageUrl, width: 72, height: 72, fit: BoxFit.cover),
+                              Image.network(
+                                widget.item.imageUrl,
+                                width: 72,
+                                height: 72,
+                                fit: BoxFit.cover,
+                              ),
                               Container(
-                                width: 72, height: 72,
+                                width: 72,
+                                height: 72,
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
-                                    colors: [_statusColor().withOpacity(0.18), Colors.transparent],
+                                    colors: [
+                                      _statusColor()
+                                          .withOpacity(0.18),
+                                      Colors.transparent
+                                    ],
                                   ),
                                 ),
                               ),
@@ -305,7 +368,8 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
@@ -313,27 +377,62 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
                                     child: Text(
                                       widget.item.name,
                                       maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
+                                      overflow:
+                                          TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight:
+                                            FontWeight.w600,
+                                        letterSpacing: -0.2,
+                                      ),
                                     ),
                                   ),
-                                  Container(width: 6, height: 6, decoration: BoxDecoration(color: _statusColor(), shape: BoxShape.circle)),
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: _statusColor(),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
                                 ],
                               ),
                               const SizedBox(height: 2),
-                              const Text('Favorite', style: TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                              const Text(
+                                'Favorite',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
                               const SizedBox(height: 8),
                               Row(
                                 children: [
-                                  _metaPill('${widget.item.peopleInQueue}', Icons.people_outline, _statusColor()),
+                                  _metaPill(
+                                    '${widget.item.peopleInQueue}',
+                                    Icons.people_outline,
+                                    _statusColor(),
+                                  ),
                                   const SizedBox(width: 6),
-                                  _metaPill(widget.item.waitTime, Icons.schedule_rounded, _statusColor()),
+                                  _metaPill(
+                                    widget.item.waitTime,
+                                    Icons.schedule_rounded,
+                                    _statusColor(),
+                                  ),
                                   const SizedBox(width: 6),
-                                  const Text('•', style: TextStyle(color: Color(0xFF94A3B8))),
+                                  const Text(
+                                    '•',
+                                    style: TextStyle(
+                                        color:
+                                            Color(0xFF94A3B8)),
+                                  ),
                                   const SizedBox(width: 6),
                                   Text(
                                     widget.item.distance,
-                                    style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF94A3B8),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -349,28 +448,59 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
                                   child: SizedBox(
                                     width: 20,
                                     height: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
                                   ),
                                 ),
                               )
                             : Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8),
                                 decoration: BoxDecoration(
-                                  color: widget.item.isOpen ? _statusColor().withOpacity(0.1) : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(8),
+                                  color: widget.item.isOpen
+                                      ? _statusColor()
+                                          .withOpacity(0.1)
+                                      : const Color(0xFFF1F5F9),
+                                  borderRadius:
+                                      BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: widget.item.isOpen ? _statusColor().withOpacity(0.2) : const Color(0xFFE2E8F0),
+                                    color: widget.item.isOpen
+                                        ? _statusColor()
+                                            .withOpacity(0.2)
+                                        : const Color(
+                                            0xFFE2E8F0),
                                   ),
                                 ),
                                 child: Column(
-                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisSize:
+                                      MainAxisSize.min,
                                   children: [
-                                    Icon(widget.item.isOpen ? Icons.add_circle_outline : Icons.lock_outline,
-                                        size: 20, color: widget.item.isOpen ? _statusColor() : const Color(0xFF94A3B8)),
+                                    Icon(
+                                      widget.item.isOpen
+                                          ? Icons
+                                              .add_circle_outline
+                                          : Icons.lock_outline,
+                                      size: 20,
+                                      color: widget.item.isOpen
+                                          ? _statusColor()
+                                          : const Color(
+                                              0xFF94A3B8),
+                                    ),
                                     const SizedBox(height: 2),
                                     Text(
                                       _statusText(),
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: widget.item.isOpen ? _statusColor() : const Color(0xFF94A3B8)),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight:
+                                            FontWeight.w600,
+                                        color: widget.item.isOpen
+                                            ? _statusColor()
+                                            : const Color(
+                                                0xFF94A3B8),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -388,12 +518,16 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
   }
 
   Widget _swipeBg() {
-    const color = Color(0xFFEF4444); 
+    const color = Color(0xFFEF4444);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Colors.transparent, color.withOpacity(0.15), color.withOpacity(0.2)],
+          colors: [
+            Colors.transparent,
+            color.withOpacity(0.15),
+            color.withOpacity(0.2),
+          ],
           stops: const [0.0, 0.5, 1.0],
         ),
         borderRadius: BorderRadius.circular(12),
@@ -422,14 +556,26 @@ class _FavoriteCardState extends State<_FavoriteCard> with SingleTickerProviderS
 
   Widget _metaPill(String text, IconData icon, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(4)),
+      padding:
+          const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(4),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 4),
-          Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color, letterSpacing: 0.2)),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+              letterSpacing: 0.2,
+            ),
+          ),
         ],
       ),
     );

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../models/queue_item.dart';
+import '../services/favorites_service.dart';
 
 class QueueDetailPage extends StatelessWidget {
   const QueueDetailPage({super.key, required this.item});
@@ -7,8 +9,64 @@ class QueueDetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final favoritesService = FavoritesService.instance;
+
     return Scaffold(
-      appBar: AppBar(title: Text(item.name)),
+      appBar: AppBar(
+        title: Text(item.name),
+        actions: [
+          StreamBuilder<Set<String>>(
+            stream: favoritesService.favoriteIdsStream(),
+            builder: (context, snapshot) {
+              final favoriteIds = snapshot.data ?? <String>{};
+              final isFavorite = favoriteIds.contains(item.id);
+
+              return IconButton(
+                tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+                icon: Icon(
+                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: isFavorite ? Colors.red : null,
+                ),
+                onPressed: () async {
+                  final user = FirebaseAuth.instance.currentUser;
+                  if (user == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Please sign in to save favorites'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    return;
+                  }
+                  try {
+                    await favoritesService.toggleFavorite(item.id, isFavorite);
+
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isFavorite
+                              ? 'Removed from favorites'
+                              : 'Added to favorites',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  } catch (e) {
+                    // 🔥 Firestore / rules / network error
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Could not update favorites: $e'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
+              );
+            },
+          ),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: SizedBox(
@@ -16,9 +74,11 @@ class QueueDetailPage extends StatelessWidget {
           height: 48,
           child: FilledButton(
             onPressed: () {
-              //  wire up to your backend/queue service
+              // wire up to your backend/queue service
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Requested to join ${item.name} queue')),
+                SnackBar(
+                  content: Text('Requested to join ${item.name} queue'),
+                ),
               );
             },
             child: const Text('Join Queue'),
@@ -47,13 +107,19 @@ class QueueDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.name, style: Theme.of(context).textTheme.headlineSmall),
+                Text(
+                  item.name,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
                 const SizedBox(height: 6),
                 Row(
                   children: [
                     Icon(Icons.place, size: 18, color: Colors.grey.shade700),
                     const SizedBox(width: 6),
-                    Text(item.location, style: TextStyle(color: Colors.grey.shade800)),
+                    Text(
+                      item.location,
+                      style: TextStyle(color: Colors.grey.shade800),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -64,23 +130,33 @@ class QueueDetailPage extends StatelessWidget {
                     _Chip(icon: Icons.schedule, label: item.waitTime),
                     _Chip(icon: Icons.category, label: item.category),
                     _Chip(icon: Icons.star, label: item.rating.toStringAsFixed(1)),
-                    if (item.isPopular) const _Chip(icon: Icons.local_fire_department, label: 'Popular'),
+                    if (item.isPopular)
+                      const _Chip(
+                        icon: Icons.local_fire_department,
+                        label: 'Popular',
+                      ),
                   ],
                 ),
                 const SizedBox(height: 16),
-                Text(item.description, style: Theme.of(context).textTheme.bodyMedium),
+                Text(
+                  item.description,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
                 const SizedBox(height: 20),
                 const Divider(),
                 const SizedBox(height: 10),
-                Text('Live Queue Info', style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  'Live Queue Info',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    _Stat(label: 'In Queue', value: '12'),
+                    const _Stat(label: 'In Queue', value: '12'),
                     const SizedBox(width: 24),
                     _Stat(label: 'Avg. Wait', value: item.waitTime),
                     const SizedBox(width: 24),
-                    _Stat(label: 'Service Rate', value: '4/min'),
+                    const _Stat(label: 'Service Rate', value: '4/min'),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -100,18 +176,22 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
           const SizedBox(width: 6),
-          Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(
+            label,
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
         ],
       ),
     );
@@ -128,7 +208,13 @@ class _Stat extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+        Text(
+          value,
+          style: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(fontWeight: FontWeight.w600),
+        ),
         Text(label, style: TextStyle(color: Colors.grey.shade600)),
       ],
     );

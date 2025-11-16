@@ -140,6 +140,8 @@ class _LoginPageState extends State<LoginPage> {
                     TextField(
                       controller: _password,
                       obscureText: _obscure,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => !_loading ? _login() : null,
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: Icon(Icons.lock_outline,
