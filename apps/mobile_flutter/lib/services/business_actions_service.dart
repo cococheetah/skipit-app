@@ -1,0 +1,23 @@
+import 'package:cloud_functions/cloud_functions.dart';
+
+class BusinessActions {
+  final _functions = FirebaseFunctions.instance;
+
+  /// returns how many members were served (int).
+  Future<int> serveNext(String queueId, {int count = 1}) async {
+    final fn = _functions.httpsCallable('serveNext');
+    final res = await fn.call(<String, dynamic>{
+      'queueId': queueId,
+      'count': count,
+    });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    return (data['served'] ?? 0) as int;
+  }
+
+  /// fetch counts/ETA snapshot from existing callable
+  Future<Map<String, dynamic>> peekQueue(String queueId) async {
+    final fn = _functions.httpsCallable('peekQueue');
+    final res = await fn.call(<String, dynamic>{'queueId': queueId});
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+}
