@@ -14,8 +14,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
   final Map<String, bool> _dismissedItems = {};
   final _favoritesService = FavoritesService.instance;
 
-  // --- helpers reused from your original code ---
-
   int _parseWaitTime(String waitTime) {
     final match = RegExp(r'(\d+)').firstMatch(waitTime);
     return match != null ? int.parse(match.group(1)!) : 999;
@@ -159,10 +157,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Empty state
-// ---------------------------------------------------------------------------
-
 class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -191,10 +185,6 @@ class _EmptyState extends StatelessWidget {
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Favorite card
-// ---------------------------------------------------------------------------
 
 class _FavoriteCard extends StatefulWidget {
   final FavoriteQueueItem item;
