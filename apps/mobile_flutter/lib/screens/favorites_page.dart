@@ -3,6 +3,11 @@ import '../data/mock_data.dart';
 import '../models/favorite_queue_item.dart';
 import '../services/favorites_service.dart';
 
+import '../services/customer_actions_service.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+
+
+
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
 
@@ -76,16 +81,34 @@ class _FavoritesPageState extends State<FavoritesPage> {
     return favorites;
   }
 
-  void _handleJoinQueue(FavoriteQueueItem item) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Joining ${item.name}'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        backgroundColor: const Color(0xFF2563EB),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
+  Future<void> _handleJoinQueue(
+      BuildContext context,
+      FavoriteQueueItem item,
+  ) async {
+    final actions = CustomerActions();
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      await actions.joinQueue(item.id);
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Joined the ${item.name} queue!'),
+        ),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not join queue: ${e.message ?? e.code}'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Something went wrong joining the queue.'),
+        ),
+      );
+    }
   }
 
   void _handleUnfavorite(String id) {
@@ -147,7 +170,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 return _FavoriteCard(
                   item: item,
                   index: i,
-                  onJoin: () => _handleJoinQueue(item),
+                  onJoin: () => _handleJoinQueue(context, item),
                   onUnfavorite: () => _handleUnfavorite(item.id),
                 );
               },
@@ -216,17 +239,20 @@ class _FavoriteCard extends StatefulWidget {
 
 class _FavoriteCardState extends State<_FavoriteCard>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmer = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2000),
-  );
+  late final AnimationController _shimmer;
   bool _isPressed = false;
   bool _isJoining = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.item.status == QueueStatus.open) _shimmer.repeat();
+    _shimmer = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    );
+    if (widget.item.status == QueueStatus.open) {
+      _shimmer.repeat();
+    }
   }
 
   @override
@@ -234,7 +260,7 @@ class _FavoriteCardState extends State<_FavoriteCard>
     _shimmer.dispose();
     super.dispose();
   }
-
+  
   Color _statusColor() {
     if (!widget.item.isOpen) return const Color(0xFF94A3B8);
     switch (widget.item.status) {

@@ -3,6 +3,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/queue_item.dart';
 import '../services/favorites_service.dart';
 
+import '../services/customer_actions_service.dart';
+import 'package:cloud_functions/cloud_functions.dart'; 
+
+
 class QueueDetailPage extends StatelessWidget {
   const QueueDetailPage({super.key, required this.item});
   final QueueItem item;
@@ -10,6 +14,9 @@ class QueueDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final favoritesService = FavoritesService.instance;
+    final actions = CustomerActions();
+    final user = FirebaseAuth.instance.currentUser;
+    final isLoggedIn = user != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -28,9 +35,10 @@ class QueueDetailPage extends StatelessWidget {
                   color: isFavorite ? Colors.red : null,
                 ),
                 onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
                   final user = FirebaseAuth.instance.currentUser;
                   if (user == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       const SnackBar(
                         content: Text('Please sign in to save favorites'),
                         behavior: SnackBarBehavior.floating,
@@ -41,20 +49,17 @@ class QueueDetailPage extends StatelessWidget {
                   try {
                     await favoritesService.toggleFavorite(item.id, isFavorite);
 
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(
                         content: Text(
-                          isFavorite
-                              ? 'Removed from favorites'
-                              : 'Added to favorites',
+                          isFavorite ? 'Removed from favorites' : 'Added to favorites',
                         ),
                         behavior: SnackBarBehavior.floating,
                         duration: const Duration(seconds: 2),
                       ),
                     );
                   } catch (e) {
-                    // 🔥 Firestore / rules / network error
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(
                         content: Text('Could not update favorites: $e'),
                         behavior: SnackBarBehavior.floating,
@@ -73,15 +78,36 @@ class QueueDetailPage extends StatelessWidget {
           width: double.infinity,
           height: 48,
           child: FilledButton(
-            onPressed: () {
-              // wire up to your backend/queue service
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Requested to join ${item.name} queue'),
-                ),
-              );
-            },
-            child: const Text('Join Queue'),
+            onPressed: !isLoggedIn
+                ? null // disables button if not logged in
+                : () async {
+                    final messenger = ScaffoldMessenger.of(context);
+
+                    try {
+                      // Call your Cloud Function
+                      await actions.joinQueue(item.id);
+
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Joined the ${item.name} queue!'),
+                        ),
+                      );
+                    } on FirebaseFunctionsException catch (e) {
+                      // Cloud Function threw an error
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Could not join queue: ${e.message ?? e.code}'),
+                        ),
+                      );
+                    } catch (e) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Something went wrong joining the queue.'),
+                        ),
+                      );
+                    }
+                  },
+            child: Text(isLoggedIn ? 'Join Queue' : 'Sign in to Join'),
           ),
         ),
       ),
