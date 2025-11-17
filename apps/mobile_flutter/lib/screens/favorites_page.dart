@@ -5,6 +5,7 @@ import '../services/favorites_service.dart';
 
 import '../services/customer_actions_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import '../services/membership_service.dart';
 
 
 
@@ -80,34 +81,38 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   Future<void> _handleJoinQueue(
-      BuildContext context,
-      FavoriteQueueItem item,
-  ) async {
-    final actions = CustomerActions();
-    final messenger = ScaffoldMessenger.of(context);
+  BuildContext context,
+  FavoriteQueueItem item,
+) async {
+  final actions = CustomerActions();
+  final messenger = ScaffoldMessenger.of(context);
 
-    try {
-      await actions.joinQueue(item.id);
+  try {
+    // call the Cloud Function (business-side join)
+    await actions.joinQueue(item.id);
 
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Joined the ${item.name} queue!'),
-        ),
-      );
-    } on FirebaseFunctionsException catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('Could not join queue: ${e.message ?? e.code}'),
-        ),
-      );
-    } catch (e) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Something went wrong joining the queue.'),
-        ),
-      );
-    }
+    // write to users/{uid}/memberships/{queueId}
+    await MembershipService.instance.upsertMembership(item.id);
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Joined the ${item.name} queue!'),
+      ),
+    );
+  } on FirebaseFunctionsException catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Could not join queue: ${e.message ?? e.code}'),
+      ),
+    );
+  } catch (e) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Something went wrong joining the queue.'),
+      ),
+    );
   }
+}
 
   void _handleUnfavorite(String id) {
     // optimistic UI
