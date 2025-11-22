@@ -164,12 +164,16 @@ class _HomePageState extends State<HomePage>
   @override
   Widget build(BuildContext context) {
     final fbUser = FirebaseAuth.instance.currentUser;
-    final effectiveName =
-        (fbUser?.displayName != null && fbUser!.displayName!.isNotEmpty)
-            ? fbUser.displayName!
-            : (widget.userName.isNotEmpty
-                ? widget.userName
-                : _nameFromEmail(fbUser?.email));
+    final effectiveName = () {
+      final display = fbUser?.displayName ?? '';
+      if (display.isNotEmpty) return display;
+
+      final fromEmail = _nameFromEmail(fbUser?.email);
+      if (fromEmail != 'Guest') return fromEmail;
+
+      if (widget.userName.isNotEmpty) return widget.userName;
+      return 'Guest';
+    }();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
