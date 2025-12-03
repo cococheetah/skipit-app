@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'membership_service.dart';
 
 /// Firestore structure:
 /// - skipit-queues/{queueId}
@@ -10,7 +11,7 @@ class CustomerQueueService {
     FirebaseFirestore? firestore,
     FirebaseFunctions? functions,
   })  : _firestore = firestore ?? FirebaseFirestore.instance,
-        _functions = functions ?? FirebaseFunctions.instance;
+        _functions = functions ?? FirebaseFunctions.instanceFor(region: 'europe-west3');
 
   final FirebaseFirestore _firestore;
   final FirebaseFunctions _functions;
@@ -26,6 +27,7 @@ class CustomerQueueService {
   Future<Map<String, dynamic>> leaveQueue(String queueId) async {
     final fn = _functions.httpsCallable('leaveQueue');
     final res = await fn.call(<String, dynamic>{'queueId': queueId});
+    await MembershipService.instance.deleteMembership(queueId);
     return Map<String, dynamic>.from(res.data as Map);
   }
 

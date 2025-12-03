@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,9 +6,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 import '../models/queue_item.dart';
-import '../data/mock_data.dart';
+import '../services/favorites_service.dart';
 import '../services/customer_actions_service.dart';
-import '../services/customer_queue_service.dart';
+import '../utils/queue_mapper.dart';
 
 class HomePage extends StatefulWidget {
   final String userName;
@@ -31,12 +30,14 @@ class _HomePageState extends State<HomePage>
   late Animation<double> _fadeAnimation;
 
   final _customerActions = CustomerActions();
-  final _queueService = CustomerQueueService();
+  final _favoritesService = FavoritesService.instance;
 
   // all queues from Firestore (for the Place Picker)
   final List<QueueItem> _allQueues = [];
+  Set<String> _favoriteIds = {};
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _queuesSub;
+  StreamSubscription<Set<String>>? _favoritesSub;
 
   @override
   void initState() {
@@ -53,11 +54,13 @@ class _HomePageState extends State<HomePage>
     _controller.forward();
 
     _listenToQueues(); // 🔹 live skipit-queues for the place picker
+    _listenToFavorites();
   }
 
   @override
   void dispose() {
     _queuesSub?.cancel();
+    _favoritesSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -69,7 +72,7 @@ class _HomePageState extends State<HomePage>
         .orderBy('name')
         .snapshots()
         .listen((snapshot) {
-      final items = snapshot.docs.map(_queueFromDoc).toList();
+      final items = snapshot.docs.map(queueItemFromDoc).toList();
       if (!mounted) return;
       setState(() {
         _allQueues
@@ -82,59 +85,18 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  // map Firestore doc -> QueueItem used by UI (for place picker)
-  QueueItem _queueFromDoc(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc,
-  ) {
-    final data = doc.data();
+  void _listenToFavorites() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return; // no favorites until signed in
 
-    final waitingCount = (data['waitingCount'] ?? 0) as int;
-    final avgRaw =
-        (data['avgServiceRatePerMin'] ?? data['averageServiceSeconds']);
-
-    final String waitTime = _formatWaitTime(waitingCount, avgRaw);
-
-    return QueueItem(
-      id: doc.id,
-      name: (data['name'] ?? 'Unnamed') as String,
-      category: (data['category'] ?? 'Queue') as String,
-      waitTime: waitTime,
-      imageUrl: (data['imageUrl'] ??
-              'https://images.unsplash.com/photo-1529070538774-1843cb3265df?auto=format&fit=crop&w=800')
-          as String,
-      rating: (data['rating'] is int || data['rating'] is double)
-          ? (data['rating'] as num).toDouble()
-          : 4.5,
-      location: (data['location'] ?? '') as String,
-      isPopular: (data['isPopular'] ?? false) as bool,
-      description: (data['description'] ?? '') as String,
-      isFavorite: false,
-      currentQueueSize: waitingCount,
-      isOpen: ((data['status'] ?? 'open') == 'open') &&
-          ((data['isOpen'] ?? true) == true),
-    );
-  }
-
-  // simple ETA label from waitingCount + avg service
-  String _formatWaitTime(int waitingCount, Object? avg) {
-    if (waitingCount <= 0) return 'No wait';
-    if (avg is num && avg > 0) {
-      double minutesPerPerson;
-      if (avg > 20) {
-        // assume seconds per person
-        minutesPerPerson = avg / 60.0;
-      } else {
-        // assume customers served per minute
-        minutesPerPerson = 1.0 / avg;
-      }
-      final est = (waitingCount * minutesPerPerson).ceil();
-      if (est <= 1) return '~1 min';
-      if (est <= 5) return '1–5 min';
-      if (est <= 15) return '5–15 min';
-      if (est <= 30) return '15–30 min';
-      return '$est+ min';
-    }
-    return '—';
+    _favoritesSub = _favoritesService.favoriteIdsStream().listen((ids) {
+      if (!mounted) return;
+      setState(() {
+        _favoriteIds = ids;
+      });
+    }, onError: (e) {
+      debugPrint('Error loading favorites: $e');
+    });
   }
 
   String _nameFromEmail(String? email) {
@@ -149,15 +111,45 @@ class _HomePageState extends State<HomePage>
     return 'Good Evening';
   }
 
-  /// build the queues the user is currently in, using **mockQueueItems**,
-  /// similar to how Favorites builds from mock data + Firebase IDs.
-  List<QueueItem> _buildJoinedQueues(Set<String> joinedIds) {
-    final joined = mockQueueItems
-        .where((item) => joinedIds.contains(item.id))
-        .toList();
+  Future<List<_JoinedMembership>> _loadJoinedMemberships(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) async {
+    final firestore = FirebaseFirestore.instance;
 
-    // sort by name
-    joined.sort((a, b) => a.name.compareTo(b.name));
+    String _queueIdFromData(Map<String, dynamic> data, String fallback) {
+      final raw = data['queueId'];
+      if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+      if (raw != null && raw.toString().trim().isNotEmpty) {
+        return raw.toString().trim();
+      }
+      return fallback;
+    }
+
+    final futures = docs.map((d) async {
+      try {
+        final data = d.data();
+        final queueId = _queueIdFromData(data, d.id);
+
+        final qSnap =
+            await firestore.collection('skipit-queues').doc(queueId).get();
+        if (!qSnap.exists) return null;
+
+        final item = queueItemFromDoc(qSnap);
+        return _JoinedMembership(
+          item: item,
+          queueId: queueId,
+          membershipDocId: d.id,
+        );
+      } catch (e) {
+        debugPrint('Failed to load membership doc ${d.id}: $e');
+        return null;
+      }
+    }).toList();
+
+    final results = await Future.wait(futures);
+    final joined = results.whereType<_JoinedMembership>().toList()
+      ..sort((a, b) => a.item.name.compareTo(b.item.name));
+
     return joined;
   }
 
@@ -326,7 +318,7 @@ class _HomePageState extends State<HomePage>
                 ),
                 const SizedBox(height: 28),
 
-                // Current queues section using /users/{uid}/memberships + mock data
+                // Current queues section using /users/{uid}/memberships + live queue data
                 if (fbUser == null)
                   _buildEmptyState()
                 else
@@ -379,81 +371,106 @@ class _HomePageState extends State<HomePage>
                         );
                       }
 
-                      // ---- Collect queue IDs from BOTH doc.id and the queueId field ----
-                      final idsFromDocId = docs.map((d) => d.id).toSet();
+                      final debugQueueIds = docs
+                          .map((d) {
+                            final data = d.data();
+                            final raw = data['queueId'];
+                            if (raw is String && raw.trim().isNotEmpty) {
+                              return raw.trim();
+                            }
+                            if (raw != null &&
+                                raw.toString().trim().isNotEmpty) {
+                              return raw.toString().trim();
+                            }
+                            return d.id;
+                          })
+                          .join(', ');
 
-                      final idsFromField = docs
-                          .map((d) => d.data()['queueId'] as String?)
-                          .whereType<String>()
-                          .toSet();
-
-                      final joinedIds = <String>{}
-                        ..addAll(idsFromDocId)
-                        ..addAll(idsFromField);
-
-                      // Build UI from mockQueueItems, filtered by membership IDs
-                      final joinedItems = mockQueueItems
-                          .where((item) => joinedIds.contains(item.id))
-                          .toList()
-                        ..sort((a, b) => a.name.compareTo(b.name));
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Current Queues (${joinedItems.length})',
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF2D3142),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-
-                          if (joinedItems.isEmpty) ...[
-                            // DEBUG: show what Firestore returned vs what mock has
-                            Text(
-                              'Firestore memberships found: ${docs.length}\n'
-                              'IDs from Firestore: ${joinedIds.join(', ')}\n'
-                              'But none matched mockQueueItems.id',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.redAccent,
+                      return FutureBuilder<List<_JoinedMembership>>(
+                        future: _loadJoinedMemberships(docs),
+                        builder: (context, joinedSnap) {
+                          if (joinedSnap.hasError) {
+                            return Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                'Error loading queues: ${joinedSnap.error}',
+                                style: const TextStyle(color: Colors.redAccent),
                               ),
-                            ),
-                          ] else
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                childAspectRatio: 0.85,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
+                            );
+                          }
+
+                          if (joinedSnap.connectionState ==
+                              ConnectionState.waiting) {
+                            return const Center(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(vertical: 40),
+                                child: CircularProgressIndicator(),
                               ),
-                              itemCount: joinedItems.length,
-                              itemBuilder: (context, index) {
-                                final item = joinedItems[index];
-                                return TweenAnimationBuilder<double>(
-                                  duration:
-                                      Duration(milliseconds: 400 + (index * 100)),
-                                  tween: Tween(begin: 0.0, end: 1.0),
-                                  curve: Curves.easeOutBack,
-                                  builder: (context, value, child) {
-                                    return Transform.scale(
-                                      scale: value,
-                                      child: Opacity(
-                                        opacity: value,
-                                        child: child,
-                                      ),
+                            );
+                          }
+
+                          final joinedItems =
+                              joinedSnap.data ?? const <_JoinedMembership>[];
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Current Queues (${joinedItems.length})',
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF2D3142),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+
+                              if (joinedItems.isEmpty) ...[
+                                // show what Firestore returned vs what UI matched
+                                Text(
+                                  'Firestore memberships found: ${docs.length}\n'
+                                  'Queue IDs from Firestore: $debugQueueIds\n'
+                                  'But none matched skipit-queues documents',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.redAccent,
+                                  ),
+                                ),
+                              ] else
+                                GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    childAspectRatio: 0.85,
+                                    crossAxisSpacing: 16,
+                                    mainAxisSpacing: 16,
+                                  ),
+                                  itemCount: joinedItems.length,
+                                  itemBuilder: (context, index) {
+                                    final joined = joinedItems[index];
+                                    return TweenAnimationBuilder<double>(
+                                      duration: Duration(
+                                          milliseconds: 400 + (index * 100)),
+                                      tween: Tween(begin: 0.0, end: 1.0),
+                                      curve: Curves.easeOutBack,
+                                      builder: (context, value, child) {
+                                        return Transform.scale(
+                                          scale: value,
+                                          child: Opacity(
+                                            opacity: value,
+                                            child: child,
+                                          ),
+                                        );
+                                      },
+                                      child: _buildQueueCard(joined, index),
                                     );
                                   },
-                                  child: _buildQueueCard(item, index),
-                                );
-                              },
-                            ),
-                        ],
+                                ),
+                            ],
+                          );
+                        },
                       );
                     },
                   )
@@ -466,7 +483,8 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildQueueCard(QueueItem item, int index) {
+  Widget _buildQueueCard(_JoinedMembership joined, int index) {
+    final item = joined.item;
     final isFeatured = index == 0;
     final cardColor = isFeatured ? const Color(0xFF0C3C82) : Colors.white;
     final textColor = isFeatured ? Colors.white : const Color(0xFF2D3142);
@@ -479,7 +497,7 @@ class _HomePageState extends State<HomePage>
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => _showQueueActions(item),
+        onTap: () => _showQueueActions(joined),
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.all(14),
@@ -530,8 +548,10 @@ class _HomePageState extends State<HomePage>
                     onSelected: (value) async {
                       if (value == 'leave') {
                         try {
-                          await CustomerQueueService()
-                              .leaveQueue(item.id);
+                          await _customerActions.leaveQueue(
+                            joined.queueId,
+                            membershipDocId: joined.membershipDocId,
+                          );
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -803,7 +823,10 @@ class _HomePageState extends State<HomePage>
                         borderRadius:
                             BorderRadius.vertical(top: Radius.circular(24)),
                       ),
-                      child: _PlacePickerSheet(items: _allQueues),
+                      child: _PlacePickerSheet(
+                        items: _allQueues,
+                        favoriteIds: _favoriteIds,
+                      ),
                     ),
                   );
                   if (result != null) setLocal(() => selected = result);
@@ -1063,7 +1086,8 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  void _showQueueActions(QueueItem item) {
+  void _showQueueActions(_JoinedMembership joined) {
+    final item = joined.item;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1122,7 +1146,10 @@ class _HomePageState extends State<HomePage>
                   onPressed: () async {
                     Navigator.of(sheetContext).pop();
                     try {
-                      await _customerActions.leaveQueue(item.id);
+                      await _customerActions.leaveQueue(
+                        joined.queueId,
+                        membershipDocId: joined.membershipDocId,
+                      );
 
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -1166,7 +1193,11 @@ class _HomePageState extends State<HomePage>
 
 class _PlacePickerSheet extends StatefulWidget {
   final List<QueueItem> items;
-  const _PlacePickerSheet({required this.items});
+  final Set<String> favoriteIds;
+  const _PlacePickerSheet({
+    required this.items,
+    required this.favoriteIds,
+  });
 
   @override
   State<_PlacePickerSheet> createState() => _PlacePickerSheetState();
@@ -1182,8 +1213,9 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
             q.name.toLowerCase().contains(_query.toLowerCase().trim()))
         .toList();
 
-    final favorites = filtered.where((q) => q.isPopular).toList();
-    final others = filtered.where((q) => !q.isPopular).toList();
+    final favorites =
+        filtered.where((q) => widget.favoriteIds.contains(q.id)).toList();
+    final others = filtered.where((q) => !widget.favoriteIds.contains(q.id)).toList();
 
     return Padding(
       padding: EdgeInsets.only(
@@ -1296,6 +1328,7 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
   }
 
   Widget _tile(QueueItem q) {
+    final isFavorite = widget.favoriteIds.contains(q.id);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -1335,7 +1368,7 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
             ),
           ),
         ),
-        trailing: q.isPopular
+        trailing: isFavorite
             ? const Icon(
                 Icons.star_rounded,
                 color: Color(0xFFFF6B35),
@@ -1346,4 +1379,16 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
       ),
     );
   }
+}
+
+class _JoinedMembership {
+  const _JoinedMembership({
+    required this.item,
+    required this.queueId,
+    required this.membershipDocId,
+  });
+
+  final QueueItem item;
+  final String queueId;
+  final String membershipDocId;
 }

@@ -9,7 +9,6 @@ import 'screens/signup_page.dart';
 import 'screens/home_page.dart';
 import 'screens/explore_page.dart';
 import 'screens/favorites_page.dart';
-import 'screens/my_queues_page.dart';
 import 'screens/profile_page.dart';
 import 'widgets/app_scaffold.dart';
 
@@ -41,7 +40,6 @@ class Team102App extends StatelessWidget {
   userName: "Jane Doe",
   queues: ["CS Office Hours", "Gym Equipment", "Dining Hall Pickup"],
 )),
-            GoRoute(path: '/queues', builder: (_, __) => const MyQueuesPage()),
             GoRoute(path: '/favorites', builder: (_, __) => const FavoritesPage()),
             GoRoute(path: '/explore', builder: (_, __) => const ExplorePage()),
             GoRoute(path: '/profile', builder: (_, __) => const ProfilePage())

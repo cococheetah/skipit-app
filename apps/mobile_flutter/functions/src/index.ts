@@ -8,6 +8,7 @@
  */
 
 import * as functions from "firebase-functions/v2/https";
+import { setGlobalOptions } from "firebase-functions/v2/options";
 import * as admin from "firebase-admin";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
@@ -31,6 +32,7 @@ export * from "./triggers/queue";
 if (!admin.apps.length) {
   admin.initializeApp();
 }
+setGlobalOptions({ region: "europe-west3" });
 const db = getFirestore();
 
 // ==== CUSTOMER JOIN / LEAVE ====
@@ -116,23 +118,26 @@ export const leaveQueue = functions.onCall<LeavePayload>(async (req) => {
       .collection("members")
       .doc(uid);
 
-    const snap = await memberRef.get();
-    const wasWaiting = snap.exists && snap.get("status") === "waiting";
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(memberRef);
+      if (!snap.exists) return;
 
-    await memberRef.set({ status: "left" }, { merge: true });
-
-    if (wasWaiting) {
+      const wasWaiting = snap.get("status") === "waiting";
       const queueRef = memberRef.parent.parent; // /skipit-queues/{queueId}
+
+      tx.delete(memberRef);
+
       if (queueRef) {
-        await queueRef.set(
+        tx.set(
+          queueRef,
           {
-            waitingCount: FieldValue.increment(-1),
+            waitingCount: wasWaiting ? FieldValue.increment(-1) : FieldValue.increment(0),
             lastUpdated: FieldValue.serverTimestamp(),
           },
           { merge: true }
         );
       }
-    }
+    });
 
     return { status: "ok" };
   } catch (err: any) {

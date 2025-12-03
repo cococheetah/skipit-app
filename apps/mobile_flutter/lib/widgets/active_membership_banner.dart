@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../services/membership_service.dart';
 
 class ActiveMembershipBanner extends StatelessWidget {
   const ActiveMembershipBanner({super.key});
@@ -21,9 +22,10 @@ class ActiveMembershipBanner extends StatelessWidget {
         .where('status', whereIn: ['waiting', 'called'])
         .snapshots();
 
-    Future<void> _leave(String queueId) async {
+    Future<void> leave(String queueId) async {
       final fn = functions.httpsCallable('leaveQueue');
       await fn.call({'queueId': queueId});
+      await MembershipService.instance.deleteMembership(queueId);
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -70,7 +72,7 @@ class ActiveMembershipBanner extends StatelessWidget {
                         ? null
                         : () async {
                             try {
-                              await _leave(queueId);
+                              await leave(queueId);
                               if (!context.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Left the queue')),
