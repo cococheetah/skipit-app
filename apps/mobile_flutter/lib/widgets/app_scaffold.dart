@@ -7,7 +7,6 @@ class AppScaffold extends StatelessWidget {
 
   static const _tabs = <_TabItem>[
     _TabItem(path: '/', icon: Icons.home_rounded, label: 'Home'),
-    _TabItem(path: '/queues', icon: Icons.hourglass_bottom_rounded, label: 'Queues'),
     _TabItem(path: '/favorites', icon: Icons.star_rounded, label: 'Favorites'),
     _TabItem(path: '/explore', icon: Icons.explore_rounded, label: 'Explore'),
     _TabItem(path: '/profile', icon: Icons.person_rounded, label: 'Profile'),
@@ -45,4 +44,3 @@ class _TabItem {
   final String label;
   const _TabItem({required this.path, required this.icon, required this.label});
 }
-

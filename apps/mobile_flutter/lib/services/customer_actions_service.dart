@@ -1,8 +1,9 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'membership_service.dart';
 
 class CustomerActions {
   final FirebaseFunctions _functions =
-      FirebaseFunctions.instanceFor(region: 'us-central1');
+      FirebaseFunctions.instanceFor(region: 'europe-west3');
 
   HttpsCallable _callable(String name) => _functions.httpsCallable(
         name,
@@ -13,9 +14,18 @@ class CustomerActions {
 
   Future<void> joinQueue(String queueId) async {
     await _callable('joinQueue').call({'queueId': queueId});
+    // ensure the user's memberships collection has this queue added
+    await MembershipService.instance.upsertMembership(queueId);
   }
 
-  Future<void> leaveQueue(String queueId) async {
+  Future<void> leaveQueue(
+    String queueId, {
+    String? membershipDocId,
+  }) async {
     await _callable('leaveQueue').call({'queueId': queueId});
+    await MembershipService.instance.deleteMembership(queueId);
+    if (membershipDocId != null && membershipDocId != queueId) {
+      await MembershipService.instance.deleteMembership(membershipDocId);
+    }
   }
 }

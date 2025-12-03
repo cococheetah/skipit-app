@@ -112,7 +112,10 @@ async function notifyEnteringTopN(
 }
 
 export const onMembersWrite = onDocumentWritten(
-  "skipit-queues/{queueId}/members/{memberId}",
+  {
+    document: "skipit-queues/{queueId}/members/{memberId}",
+    region: "europe-west3",
+  },
   async (event) => {
     const { queueId, memberId } = event.params as {
       queueId: string;

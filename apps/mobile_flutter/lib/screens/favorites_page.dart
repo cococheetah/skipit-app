@@ -5,7 +5,6 @@ import '../services/favorites_service.dart';
 
 import '../services/customer_actions_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import '../services/membership_service.dart';
 
 
 
@@ -90,9 +89,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
   try {
     // call the Cloud Function (business-side join)
     await actions.joinQueue(item.id);
-
-    // write to users/{uid}/memberships/{queueId}
-    await MembershipService.instance.upsertMembership(item.id);
 
     messenger.showSnackBar(
       SnackBar(
@@ -221,7 +217,6 @@ class _FavoriteCard extends StatefulWidget {
   final VoidCallback onUnfavorite;
 
   const _FavoriteCard({
-    super.key,
     required this.item,
     required this.index,
     required this.onJoin,

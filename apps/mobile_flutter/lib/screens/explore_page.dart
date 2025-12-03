@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../data/mock_data.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/queue_item.dart';
+import '../utils/queue_mapper.dart';
 import 'queue_detail_page.dart';
 
 class ExplorePage extends StatelessWidget {
@@ -12,18 +13,54 @@ class ExplorePage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Explore')),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: mockQueueItems.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,         
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: childAspectRatio,
-        ),
-        itemBuilder: (context, i) {
-          final item = mockQueueItems[i];
-          return _ExploreTile(item: item);
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('skipit-queues')
+            .orderBy('name')
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  'Error loading queues: ${snapshot.error}',
+                  style: const TextStyle(color: Colors.redAccent),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          final items = snapshot.data!.docs.map(queueItemFromDoc).toList();
+
+          if (items.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No queues available yet.'),
+              ),
+            );
+          }
+
+          return GridView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: items.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,         
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: childAspectRatio,
+            ),
+            itemBuilder: (context, i) {
+              final item = items[i];
+              return _ExploreTile(item: item);
+            },
+          );
         },
       ),
     );
