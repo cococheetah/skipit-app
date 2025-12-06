@@ -4,15 +4,77 @@ import '../models/queue_item.dart';
 import '../utils/queue_mapper.dart';
 import 'queue_detail_page.dart';
 
-class ExplorePage extends StatelessWidget {
+class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
+
+  @override
+  State<ExplorePage> createState() => _ExplorePageState();
+}
+
+class _ExplorePageState extends State<ExplorePage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<QueueItem> _filterItems(List<QueueItem> items) {
+    if (_searchQuery.isEmpty) return items;
+    
+    final query = _searchQuery.toLowerCase();
+    return items.where((item) {
+      return item.name.toLowerCase().contains(query) ||
+             item.category.toLowerCase().contains(query);
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     const childAspectRatio = 0.82;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Explore')),
+      appBar: AppBar(
+        title: const Text('Explore'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(60),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) {
+                setState(() {
+                  _searchQuery = value;
+                });
+              },
+              decoration: InputDecoration(
+                hintText: 'Search queues...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {
+                            _searchQuery = '';
+                          });
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ),
+          ),
+        ),
+      ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('skipit-queues')
@@ -36,9 +98,10 @@ class ExplorePage extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final items = snapshot.data!.docs.map(queueItemFromDoc).toList();
+          final allItems = snapshot.data!.docs.map(queueItemFromDoc).toList();
+          final filteredItems = _filterItems(allItems);
 
-          if (items.isEmpty) {
+          if (allItems.isEmpty) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -47,17 +110,37 @@ class ExplorePage extends StatelessWidget {
             );
           }
 
+          if (filteredItems.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.search_off, size: 64, color: Colors.grey.shade400),
+                    const SizedBox(height: 16),
+                    Text(
+                      'No queues found for "$_searchQuery"',
+                      style: TextStyle(color: Colors.grey.shade600),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return GridView.builder(
             padding: const EdgeInsets.all(12),
-            itemCount: items.length,
+            itemCount: filteredItems.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,         
+              crossAxisCount: 2,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
               childAspectRatio: childAspectRatio,
             ),
             itemBuilder: (context, i) {
-              final item = items[i];
+              final item = filteredItems[i];
               return _ExploreTile(item: item);
             },
           );
