@@ -12,10 +12,16 @@ class CustomerActions {
         ),
       );
 
-  Future<void> joinQueue(String queueId) async {
-    await _callable('joinQueue').call({'queueId': queueId});
+  Future<void> joinQueue(String queueId, {int? partySize}) async {
+    await _callable('joinQueue').call({
+      'queueId': queueId,
+      if (partySize != null) 'partySize': partySize,
+    });
     // ensure the user's memberships collection has this queue added
-    await MembershipService.instance.upsertMembership(queueId);
+    await MembershipService.instance.upsertMembership(
+      queueId,
+      partySize: partySize,
+    );
   }
 
   Future<void> leaveQueue(

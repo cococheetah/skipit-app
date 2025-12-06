@@ -25,14 +25,18 @@ class MembershipService {
   }
 
   /// create or update a membership doc for this user
-  Future<void> upsertMembership(String queueId,
-      {String status = 'waiting'}) async {
+  Future<void> upsertMembership(
+    String queueId, {
+    String status = 'waiting',
+    int? partySize,
+  }) async {
     await _membershipCollection().doc(queueId).set(
       {
         'queueId': queueId,
         'status': status,
         'joinedAt': FieldValue.serverTimestamp(),
         'userId': _uid,
+        if (partySize != null) 'partySize': partySize,
       },
       SetOptions(merge: true),
     );

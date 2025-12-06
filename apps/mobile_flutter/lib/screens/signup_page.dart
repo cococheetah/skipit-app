@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
+import '../services/user_service.dart';
 
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
@@ -48,6 +49,16 @@ class _SignUpPageState extends State<SignUpPage> {
     try {
       // create account in Firebase
       final cred = await AuthService().signUp(email: email, password: pw);
+      final uid = cred.user?.uid;
+
+      // tag the account as a customer in Firestore
+      if (uid != null) {
+        await UserService.instance.saveUserRole(
+          uid: uid,
+          role: 'customer',
+          email: email,
+        );
+      }
 
       // send email verification
       await cred.user?.sendEmailVerification();
@@ -75,6 +86,11 @@ class _SignUpPageState extends State<SignUpPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _openBusinessSignup() {
+    if (_loading) return;
+    context.go('/business-signup');
   }
 
   void _snack(String msg) {
@@ -252,6 +268,26 @@ class _SignUpPageState extends State<SignUpPage> {
                     ),
 
                     const SizedBox(height: 24),
+
+                    // business signup button
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        onPressed: _loading ? null : _openBusinessSignup,
+                        icon: const Icon(Icons.store_mall_directory_outlined),
+                        label: const Text('Not a customer? Register your business'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: lightBlue,
+                          side: BorderSide(color: lightBlue.withOpacity(0.6)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(40),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
 
                     // "Already have an account? Log In" text; only 'Log In' is a button)
                     Center(

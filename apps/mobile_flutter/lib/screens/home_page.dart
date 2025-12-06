@@ -327,14 +327,13 @@ class _HomePageState extends State<HomePage>
                   _buildEmptyState()
                 else
                   StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    // 🔹 Directly read from users/{uid}/memberships (no filters)
                     stream: FirebaseFirestore.instance
                         .collection('users')
                         .doc(fbUser.uid)
                         .collection('memberships')
+                        .where('status', whereIn: ['waiting', 'called'])
                         .snapshots(),
                     builder: (context, snapshot) {
-                      // ---- DEBUG: show Firestore errors clearly ----
                       if (snapshot.hasError) {
                         return Padding(
                           padding: const EdgeInsets.all(16),
@@ -1026,12 +1025,11 @@ class _HomePageState extends State<HomePage>
                               return;
                             }
 
-                            final size =
-                                int.tryParse(partyCtrl.text.trim());
+                            final size = int.tryParse(partyCtrl.text.trim());
 
                             try {
                               await _customerActions
-                                  .joinQueue(selected!.id);
+                                  .joinQueue(selected!.id, partySize: size);
 
                               Navigator.of(sheetContext).pop();
 

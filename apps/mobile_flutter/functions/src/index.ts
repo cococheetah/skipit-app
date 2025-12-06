@@ -37,7 +37,7 @@ const db = getFirestore();
 
 // ==== CUSTOMER JOIN / LEAVE ====
 
-type JoinPayload = { queueId: string };
+type JoinPayload = { queueId: string; partySize?: number };
 
 export const joinQueue = functions.onCall<JoinPayload>(async (req) => {
   const uid = req.auth?.uid;
@@ -45,10 +45,15 @@ export const joinQueue = functions.onCall<JoinPayload>(async (req) => {
     throw new functions.HttpsError("unauthenticated", "Sign in");
   }
 
-  const { queueId } = req.data || {};
+  const { queueId, partySize: rawParty } = req.data || {};
   if (!queueId) {
     throw new functions.HttpsError("invalid-argument", "queueId required");
   }
+
+  const partySize =
+    typeof rawParty === "number" && rawParty > 0 && Number.isFinite(rawParty)
+      ? Math.max(1, Math.floor(rawParty))
+      : 1;
 
   // Use "skipit-queues" to match Firestore
   const queueRef = db.collection("skipit-queues").doc(queueId);
@@ -82,6 +87,7 @@ export const joinQueue = functions.onCall<JoinPayload>(async (req) => {
       joinedAt: FieldValue.serverTimestamp(),
       position,
       status: "waiting",
+      partySize,
     },
     { merge: true }
   );
@@ -183,6 +189,47 @@ export const serveNext = functions.onCall<ServePayload>(async (req) => {
   }
 
   return { served: snap.size };
+});
+
+// dequeue a specific party
+export const serveMember = functions.onCall(async (req) => {
+  const { queueId, memberId } = req.data || {};
+  if (!queueId || !memberId) {
+    throw new functions.HttpsError("invalid-argument", "queueId and memberId required");
+  }
+
+  const memberRef = db.doc(`skipit-queues/${queueId}/members/${memberId}`);
+  const qRef = db.doc(`skipit-queues/${queueId}`);
+
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(memberRef);
+    if (!snap.exists) return { served: false };
+
+    const wasWaiting = snap.get("status") === "waiting";
+    tx.set(
+      memberRef,
+      {
+        status: "served",
+        servedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (wasWaiting) {
+      tx.set(
+        qRef,
+        {
+          waitingCount: FieldValue.increment(-1),
+          lastUpdated: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    return { served: true };
+  });
+
+  return result;
 });
 
 // ===================== BUSINESS-SIDE QUEUE OPS =====================

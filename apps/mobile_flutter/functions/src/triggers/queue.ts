@@ -14,6 +14,8 @@ type MemberDoc = {
   joinedAt?: firestore.Timestamp;
   position?: number;
   calledAt?: firestore.Timestamp;
+  partySize?: number;
+  servedAt?: firestore.Timestamp;
 };
 
 const NOTIFY_TOP_N = 3;
@@ -122,8 +124,8 @@ export const onMembersWrite = onDocumentWritten(
       memberId: string;
     };
 
-    const before = (event.data?.before?.data() as MemberDoc | undefined) ?? undefined;
-    const after = (event.data?.after?.data() as MemberDoc | undefined) ?? undefined;
+  const before = (event.data?.before?.data() as MemberDoc | undefined) ?? undefined;
+  const after = (event.data?.after?.data() as MemberDoc | undefined) ?? undefined;
 
     const isCreate = !!after && !before;
     const isDelete = !!before && !after;
@@ -134,9 +136,35 @@ export const onMembersWrite = onDocumentWritten(
 
     if (!(isCreate || isDelete || touchedStatus || touchedJoin)) return;
 
+    // show member status + party size in user's memberships subcollection
+    const userMembershipRef = db
+      .collection("users")
+      .doc(memberId)
+      .collection("memberships")
+      .doc(queueId);
+
+    if (after) {
+      if (after.status === "served") {
+        await userMembershipRef.delete().catch(() => null);
+      } else {
+        await userMembershipRef.set(
+          {
+            queueId,
+            status: after.status ?? "waiting",
+            joinedAt: after.joinedAt ?? FieldValue.serverTimestamp(),
+            position: after.position ?? null,
+            partySize: after.partySize ?? 1,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+    } else {
+      await userMembershipRef.delete().catch(() => null);
+    }
+
     const enterers = await recomputePositionsAndStats(queueId, memberId, before);
 
-    // Optional: comment out if you don't want auto notifications
     await notifyEnteringTopN(
       queueId,
       enterers.map((e) => ({ uid: e.uid, newPos: e.newPos }))
