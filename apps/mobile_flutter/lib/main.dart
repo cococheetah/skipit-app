@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 // these are the different pages we use 
 import 'screens/login_page.dart';
+import 'screens/welcome_page.dart';
 import 'screens/signup_page.dart';
 import 'screens/home_page.dart';
 import 'screens/explore_page.dart';
@@ -28,8 +29,9 @@ class Team102App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final router = GoRouter(
-      initialLocation: '/login',
+      initialLocation: '/welcome',
       routes: [
+        GoRoute(path: '/welcome', builder: (_, __) => const WelcomePage()),
         GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
         GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
       

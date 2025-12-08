@@ -10,6 +10,12 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
+  // Brand colors – you could move these to a separate theme file later.
+  static const Color _primaryBlue = Color(0xFF001551);
+  static const Color _midBlue = Color(0xFF2E3C7D);
+  static const Color _surface = Color(0xFFF5F7FB);
+  static const Color _accentOrange = Color(0xFFFF8C42);
+
   User? get _user => FirebaseAuth.instance.currentUser;
 
   String _localPart(String? email) {
@@ -34,34 +40,48 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1C2D4A),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Text(
             'Edit Name',
-            style: TextStyle(color: Colors.white),
+            style: TextStyle(
+              color: _primaryBlue,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           content: TextField(
             controller: controller,
             autofocus: true,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: _primaryBlue),
             decoration: const InputDecoration(
               hintText: 'Enter your name',
-              hintStyle: TextStyle(color: Colors.white70),
-              enabledBorder:
-                  UnderlineInputBorder(borderSide: BorderSide(color: Colors.white54)),
-              focusedBorder:
-                  UnderlineInputBorder(borderSide: BorderSide(color: Colors.white)),
+              hintStyle: TextStyle(color: Colors.black38),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: _midBlue),
+              ),
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: _primaryBlue),
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white70)),
+              child: const Text(
+                'Cancel',
+                style: TextStyle(color: Colors.black54),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, controller.text.trim()),
               child: const Text(
                 'Save',
-                style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4A90E2)),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: _accentOrange,
+                ),
               ),
             ),
           ],
@@ -86,22 +106,34 @@ class _ProfilePageState extends State<ProfilePage> {
     final email = _user?.email ?? 'No email';
 
     return Container(
-      color: const Color(0xFF0A1A2F),
+      color: _surface,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Profile card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: const Color(0xFF1C2D4A),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Row(
               children: [
                 const CircleAvatar(
                   radius: 30,
-                  backgroundColor: Color(0xFF4A90E2),
-                  child: Icon(Icons.person_rounded, size: 40, color: Colors.white),
+                  backgroundColor: _primaryBlue,
+                  child: Icon(
+                    Icons.person_rounded,
+                    size: 40,
+                    color: Colors.white,
+                  ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -113,13 +145,13 @@ class _ProfilePageState extends State<ProfilePage> {
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                          color: _primaryBlue,
                         ),
                       ),
                       Text(
                         email,
                         style: const TextStyle(
-                          color: Colors.white70,
+                          color: Colors.black54,
                           fontSize: 14,
                         ),
                       ),
@@ -128,7 +160,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
                 IconButton(
                   onPressed: _editName,
-                  icon: const Icon(Icons.edit, color: Colors.white70),
+                  icon: const Icon(Icons.edit, color: _midBlue),
                 )
               ],
             ),
@@ -153,7 +185,7 @@ class _ProfilePageState extends State<ProfilePage> {
           _menuTile(
             icon: Icons.logout_rounded,
             title: 'Log Out',
-            color: Colors.red[300],
+            color: _accentOrange,
             onTap: _logout,
           ),
         ],
@@ -165,10 +197,10 @@ class _ProfilePageState extends State<ProfilePage> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Text(
-        text,
+        text.toUpperCase(),
         style: const TextStyle(
-          color: Colors.white70,
-          fontSize: 13,
+          color: _midBlue,
+          fontSize: 12,
           letterSpacing: 1.1,
           fontWeight: FontWeight.w600,
         ),
@@ -182,18 +214,30 @@ class _ProfilePageState extends State<ProfilePage> {
     Color? color,
     VoidCallback? onTap,
   }) {
+    final isDestructive = color == _accentOrange;
+
     return Container(
       margin: const EdgeInsets.only(top: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF1C2D4A),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: ListTile(
-        leading: Icon(icon, color: color ?? Colors.white),
+        leading: Icon(
+          icon,
+          color: isDestructive ? _accentOrange : _primaryBlue,
+        ),
         title: Text(
           title,
           style: TextStyle(
-            color: color ?? Colors.white,
+            color: isDestructive ? _accentOrange : _primaryBlue,
             fontSize: 16,
           ),
         ),
