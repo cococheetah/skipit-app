@@ -4,6 +4,7 @@ import '../models/queue_item.dart';
 import '../utils/queue_mapper.dart';
 import 'queue_detail_page.dart';
 
+// browse and search all public queues
 class ExplorePage extends StatefulWidget {
   const ExplorePage({super.key});
 
@@ -21,6 +22,7 @@ class _ExplorePageState extends State<ExplorePage> {
     super.dispose();
   }
 
+  // simple client side filter over the Firestore list
   List<QueueItem> _filterItems(List<QueueItem> items) {
     if (_searchQuery.isEmpty) return items;
     
@@ -75,6 +77,7 @@ class _ExplorePageState extends State<ExplorePage> {
           ),
         ),
       ),
+      // live list of queues from Firestore
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('skipit-queues')
@@ -150,6 +153,7 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 }
 
+// small card for each queue in the explore grid
 class _ExploreTile extends StatelessWidget {
   const _ExploreTile({required this.item});
   final QueueItem item;

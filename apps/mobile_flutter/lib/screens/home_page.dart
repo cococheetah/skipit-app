@@ -10,6 +10,7 @@ import '../services/favorites_service.dart';
 import '../services/customer_actions_service.dart';
 import '../utils/queue_mapper.dart';
 
+// main customer home screen showing current queues and the add queue entry point
 class HomePage extends StatefulWidget {
   final String userName;
   final List<String> queues; // initial known queues (ids or names)
@@ -29,10 +30,11 @@ class _HomePageState extends State<HomePage>
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
 
+  // customer side actions that hit Cloud Functions for join/leave etc
   final _customerActions = CustomerActions();
   final _favoritesService = FavoritesService.instance;
 
-  // all queues from Firestore (for the Place Picker)
+  // all queues from Firestore (for the place picker bottom sheet)
   final List<QueueItem> _allQueues = [];
   Set<String> _favoriteIds = {};
 
@@ -65,7 +67,7 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  // listen to skipit-queues for live queue data (for Add Queue sheet)
+  // listen to skipit-queues for live queue data that powers the Add Queue sheet
   void _listenToQueues() {
     _queuesSub = FirebaseFirestore.instance
         .collection('skipit-queues')
@@ -89,6 +91,7 @@ class _HomePageState extends State<HomePage>
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return; // no favorites until signed in
 
+    // keep a local set in sync so we can mark cards as favorited
     _favoritesSub = _favoritesService.favoriteIdsStream().listen((ids) {
       if (!mounted) return;
       setState(() {

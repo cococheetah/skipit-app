@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/customer_queue_service.dart';
 
+// simple list of queues the current user is currently in
 class MyQueuesPage extends StatelessWidget {
   const MyQueuesPage({super.key});
 

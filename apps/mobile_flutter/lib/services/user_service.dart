@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+// tiny wrapper around /users docs so we keep role and metadata in one place
 class UserService {
   UserService._();
   static final instance = UserService._();
@@ -9,6 +10,7 @@ class UserService {
   CollectionReference<Map<String, dynamic>> _users() =>
       _db.collection('users');
 
+  // upsert a user record with role info (customer vs business) and optional business fields
   Future<void> saveUserRole({
     required String uid,
     required String role,
@@ -28,6 +30,7 @@ class UserService {
     }, SetOptions(merge: true));
   }
 
+  // read the role back and default to "customer" if we do not have anything stored
   Future<String> fetchUserRole(String uid) async {
     final snap = await _users().doc(uid).get();
     final data = snap.data();
@@ -38,6 +41,7 @@ class UserService {
     return 'customer';
   }
 
+  // for business users, this grabs the queue id they own so we can route them correctly
   Future<String?> fetchOwnedQueueId(String uid) async {
     final snap = await _users().doc(uid).get();
     final data = snap.data();

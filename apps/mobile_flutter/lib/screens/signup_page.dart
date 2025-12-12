@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
 
+// customer facing sign up screen, separate from the business flow
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
 
@@ -22,7 +23,7 @@ class _SignUpPageState extends State<SignUpPage> {
   bool _obscure2 = true;
 
 
-  // quick email check (simple) // before existing account verification
+  // quick email check before we even talk to Firebase
   final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   Future<void> _signUp() async {

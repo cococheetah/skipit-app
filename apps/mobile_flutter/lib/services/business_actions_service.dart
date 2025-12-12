@@ -1,9 +1,10 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+// business side Cloud Functions entry points for peeking and serving queue members
 class BusinessActions {
   final _functions = FirebaseFunctions.instanceFor(region: 'europe-west3');
 
-  /// returns how many members were served (int).
+  /// returns how many members were served (int)
   Future<int> serveNext(String queueId, {int count = 1}) async {
     final fn = _functions.httpsCallable('serveNext');
     final res = await fn.call(<String, dynamic>{
