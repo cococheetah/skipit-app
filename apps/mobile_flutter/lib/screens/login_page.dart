@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
 
+// shared login screen for both customers and business accounts
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -18,6 +19,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _loading = false;
   bool _obscure = true;
 
+  // main login flow that decides where to send the user after sign in
   Future<void> _login() async {
     setState(() => _loading = true);
     final email = _email.text.trim();
@@ -65,7 +67,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    // current color variables (we can change)
+    // colors for the gradient background and card
     const orange = Color.fromARGB(255, 248, 149, 68);
     const darkBlue = Color.fromARGB(255, 0, 37, 96);
     const lightBlue = Color.fromARGB(255, 0, 20, 134);

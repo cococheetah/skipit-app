@@ -6,7 +6,7 @@ import '../services/favorites_service.dart';
 import '../services/customer_actions_service.dart';
 import 'package:cloud_functions/cloud_functions.dart'; 
 
-
+// full screen view for a single queue with join and favorite actions
 class QueueDetailPage extends StatelessWidget {
   const QueueDetailPage({super.key, required this.item});
   final QueueItem item;
@@ -22,6 +22,7 @@ class QueueDetailPage extends StatelessWidget {
       appBar: AppBar(
         title: Text(item.name),
         actions: [
+          // keep the heart icon in sync with the favorites collection
           StreamBuilder<Set<String>>(
             stream: favoritesService.favoriteIdsStream(),
             builder: (context, snapshot) {

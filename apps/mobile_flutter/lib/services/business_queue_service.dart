@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+// Cloud Function helpers for creating and toggling queues on the business side
 class BusinessQueueService {
   final _functions = FirebaseFunctions.instance;
 

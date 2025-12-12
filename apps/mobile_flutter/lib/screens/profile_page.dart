@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+// simple profile tab where the user can tweak their display name and log out
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
