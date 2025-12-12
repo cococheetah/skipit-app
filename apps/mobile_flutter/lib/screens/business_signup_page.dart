@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
 
+// sign up screen for business owners, separate from the normal customer flow
 class BusinessSignUpPage extends StatefulWidget {
   const BusinessSignUpPage({super.key});
 
@@ -21,6 +22,7 @@ class _BusinessSignUpPageState extends State<BusinessSignUpPage> {
   final _pw2 = TextEditingController();
 
   final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  // quick list of categories we let the business pick from
   final List<String> _categories = const [
     'Restaurant',
     'Cafe',
@@ -44,6 +46,7 @@ class _BusinessSignUpPageState extends State<BusinessSignUpPage> {
     super.dispose();
   }
 
+  // main handler that validates the form and creates the business account plus queue
   Future<void> _signUpBusiness() async {
     final name = _businessName.text.trim();
     final email = _email.text.trim();
@@ -133,6 +136,7 @@ class _BusinessSignUpPageState extends State<BusinessSignUpPage> {
     }
   }
 
+  // tiny helper to show feedback without repeating SnackBar code
   void _snack(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
@@ -143,6 +147,7 @@ class _BusinessSignUpPageState extends State<BusinessSignUpPage> {
     const darkBlue = Color.fromARGB(255, 0, 37, 96);
     const lightBlue = Color.fromARGB(255, 0, 20, 134);
 
+    // gradient background with the business sign up form in the center
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(

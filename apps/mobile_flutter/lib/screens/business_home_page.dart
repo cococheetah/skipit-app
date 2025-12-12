@@ -7,6 +7,7 @@ import '../services/auth_service.dart';
 import '../services/business_actions_service.dart';
 import '../services/user_service.dart';
 
+// business side home screen where they manage a single queue
 class BusinessHomePage extends StatefulWidget {
   const BusinessHomePage({super.key});
 
@@ -15,9 +16,11 @@ class BusinessHomePage extends StatefulWidget {
 }
 
 class _BusinessHomePageState extends State<BusinessHomePage> {
+  // entry point for business actions that hit Cloud Functions or Firestore
   final _businessActions = BusinessActions();
   bool _serving = false;
 
+  // serve whoever is currently first in line
   Future<void> _serveNext(String queueId) async {
     if (_serving) return;
     setState(() => _serving = true);
@@ -56,6 +59,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
     }
   }
 
+  // serve a specific member if we already know their id
   Future<void> _serveSpecific(
     String queueId,
     String memberId, {
@@ -84,6 +88,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
 
   @override
   Widget build(BuildContext context) {
+    // if business is not logged in anymore, send them back to login
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -108,6 +113,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
           ),
         ],
       ),
+      // first figure out which queue this business actually owns
       body: FutureBuilder<String?>(
         future: UserService.instance.fetchOwnedQueueId(user.uid),
         builder: (context, snapshot) {
@@ -125,6 +131,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
 
           final queueId = snapshot.data!;
 
+          // then watch that single queue document in real time
           return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: FirebaseFirestore.instance
                 .collection('skipit-queues')
@@ -263,6 +270,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
   }
 }
 
+// list of everyone still waiting in this queue
 class _WaitingList extends StatelessWidget {
   const _WaitingList({
     required this.queueId,
@@ -276,6 +284,7 @@ class _WaitingList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // only look at members who are still marked as waiting
     final query = FirebaseFirestore.instance
         .collection('skipit-queues')
         .doc(queueId)
@@ -349,6 +358,7 @@ class _WaitingList extends StatelessWidget {
   }
 }
 
+// simple empty state when this business does not have a queue set up yet
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.message, required this.onBack});
   final String message;
