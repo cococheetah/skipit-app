@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -13,7 +14,7 @@ import '../utils/queue_mapper.dart';
 // main customer home screen showing current queues and the add queue entry point
 class HomePage extends StatefulWidget {
   final String userName;
-  final List<String> queues; // initial known queues (ids or names)
+  final List<String> queues;
 
   const HomePage({
     super.key,
@@ -24,9 +25,21 @@ class HomePage extends StatefulWidget {
   @override
   State<HomePage> createState() => _HomePageState();
 }
+ const Color kPrimaryBlue = Color(0xFF001551);
+ const Color kMidBlue = Color(0xFF2E3C7D);
+  const Color kAccentOrange = Color(0xFFFF8C42);
+  const Color kSurface = Color(0xFFF5F7FB);
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
+  // Brand colors for SkipIt
+  // static const Color kPrimaryBlue = Color(0xFF001551);
+  // static const Color kMidBlue = Color(0xFF2E3C7D);
+  // static const Color kAccentOrange = Color(0xFFFF8C42);
+  // static const Color kSurface = Color(0xFFF5F7FB);
+// ===== SkipIt Brand Colors (shared across widgets) =====
+
+
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
 
@@ -55,7 +68,7 @@ class _HomePageState extends State<HomePage>
     );
     _controller.forward();
 
-    _listenToQueues(); // 🔹 live skipit-queues for the place picker
+    _listenToQueues();
     _listenToFavorites();
   }
 
@@ -82,14 +95,13 @@ class _HomePageState extends State<HomePage>
           ..addAll(items);
       });
     }, onError: (e) {
-      // if this breaks, we at least stop the spinner
       debugPrint('Error loading queues: $e');
     });
   }
 
   void _listenToFavorites() {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return; // no favorites until signed in
+    if (user == null) return;
 
     // keep a local set in sync so we can mark cards as favorited
     _favoritesSub = _favoritesService.favoriteIdsStream().listen((ids) {
@@ -158,6 +170,9 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 360;
+
     final fbUser = FirebaseAuth.instance.currentUser;
     final effectiveName = () {
       final display = fbUser?.displayName ?? '';
@@ -171,15 +186,15 @@ class _HomePageState extends State<HomePage>
     }();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
+      backgroundColor: kSurface,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: kSurface,
         elevation: 0,
         leading: const SizedBox.shrink(),
         title: const Text(
           'Home',
           style: TextStyle(
-            color: Color(0xFF2D3142),
+            color: kPrimaryBlue,
             fontWeight: FontWeight.w700,
             fontSize: 18,
           ),
@@ -201,6 +216,12 @@ class _HomePageState extends State<HomePage>
                   ),
                 ],
               ),
+              child: Center(
+                child: SvgPicture.asset(
+                  'assets/logo.svg',
+                  height: 18,
+                ),
+              ),
             ),
           ),
         ],
@@ -208,10 +229,10 @@ class _HomePageState extends State<HomePage>
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
       floatingActionButton: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(28),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF0C3C82).withOpacity(0.3),
+              color: kAccentOrange.withOpacity(0.4),
               blurRadius: 20,
               offset: const Offset(0, 8),
             ),
@@ -219,19 +240,21 @@ class _HomePageState extends State<HomePage>
         ),
         child: FloatingActionButton.extended(
           onPressed: () => _openAddQueueSheet(context),
-          icon: const Icon(Icons.add_rounded, size: 24),
-          label: const Text(
+          icon: const Icon(Icons.add_rounded, size: 22),
+          label: Text(
             'Add Queue',
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              fontSize: 16,
+              fontSize: isSmallScreen ? 14 : 16,
             ),
           ),
-          backgroundColor: const Color(0xFF0C3C82),
-          foregroundColor: Colors.white,
+          backgroundColor: kAccentOrange,
+          foregroundColor: kPrimaryBlue,
           elevation: 0,
-          extendedPadding:
-              const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          extendedPadding: EdgeInsets.symmetric(
+            horizontal: isSmallScreen ? 16 : 24,
+            vertical: 12,
+          ),
         ),
       ),
       body: SafeArea(
@@ -239,38 +262,26 @@ class _HomePageState extends State<HomePage>
           opacity: _fadeAnimation,
           child: SingleChildScrollView(
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+            padding: EdgeInsets.fromLTRB(
+              isSmallScreen ? 12 : 16,
+              10,
+              isSmallScreen ? 12 : 16,
+              100,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // greeting
-                Text(
-                  'Hi $effectiveName!',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF2D3142),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _getGreeting(),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[600],
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 20),
+                _buildHeader(effectiveName, isSmallScreen),
+                SizedBox(height: isSmallScreen ? 18 : 22),
 
-                // hero card
+                // Hero card
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  padding: EdgeInsets.all(isSmallScreen ? 14 : 20),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: const Color(0xFF0C3C82).withOpacity(0.2),
+                      color: kPrimaryBlue.withOpacity(0.15),
                       width: 1.5,
                     ),
                     boxShadow: [
@@ -287,19 +298,19 @@ class _HomePageState extends State<HomePage>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Welcome!',
                               style: TextStyle(
-                                fontSize: 18,
+                                fontSize: isSmallScreen ? 16 : 18,
                                 fontWeight: FontWeight.w800,
-                                color: Color(0xFF0C3C82),
+                                color: kPrimaryBlue,
                               ),
                             ),
-                            const SizedBox(height: 6),
+                            SizedBox(height: isSmallScreen ? 4 : 6),
                             Text(
                               'Join queues and track your wait times in real time.',
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: isSmallScreen ? 11 : 13,
                                 color: Colors.grey[600],
                                 height: 1.4,
                               ),
@@ -307,27 +318,28 @@ class _HomePageState extends State<HomePage>
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
-                        width: 80,
-                        height: 80,
+                        width: isSmallScreen ? 60 : 80,
+                        height: isSmallScreen ? 60 : 80,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0C3C82).withOpacity(0.1),
+                          color: kPrimaryBlue.withOpacity(0.06),
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.access_time_rounded,
-                          color: Color(0xFF0C3C82),
-                          size: 40,
+                          color: kPrimaryBlue,
+                          size: isSmallScreen ? 30 : 40,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: isSmallScreen ? 20 : 28),
 
-                // Current queues section using /users/{uid}/memberships + live queue data
+                // Current queues section
                 if (fbUser == null)
-                  _buildEmptyState()
+                  _buildEmptyState(isSmallScreen)
                 else
                   StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: FirebaseFirestore.instance
@@ -358,39 +370,23 @@ class _HomePageState extends State<HomePage>
 
                       final docs = snapshot.data?.docs ?? [];
 
-                      // 🔹 If Firestore truly has zero docs, show 0 state
                       if (docs.isEmpty) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'Current Queues (0)',
                               style: TextStyle(
-                                fontSize: 20,
+                                fontSize: isSmallScreen ? 18 : 20,
                                 fontWeight: FontWeight.w800,
-                                color: Color(0xFF2D3142),
+                                color: kPrimaryBlue,
                               ),
                             ),
                             const SizedBox(height: 16),
-                            _buildEmptyState(),
+                            _buildEmptyState(isSmallScreen),
                           ],
                         );
                       }
-
-                      final debugQueueIds = docs
-                          .map((d) {
-                            final data = d.data();
-                            final raw = data['queueId'];
-                            if (raw is String && raw.trim().isNotEmpty) {
-                              return raw.trim();
-                            }
-                            if (raw != null &&
-                                raw.toString().trim().isNotEmpty) {
-                              return raw.toString().trim();
-                            }
-                            return d.id;
-                          })
-                          .join(', ');
 
                       return FutureBuilder<List<_JoinedMembership>>(
                         future: _loadJoinedMemberships(docs),
@@ -423,35 +419,35 @@ class _HomePageState extends State<HomePage>
                             children: [
                               Text(
                                 'Current Queues (${joinedItems.length})',
-                                style: const TextStyle(
-                                  fontSize: 20,
+                                style: TextStyle(
+                                  fontSize: isSmallScreen ? 18 : 20,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF2D3142),
+                                  color: kPrimaryBlue,
                                 ),
                               ),
                               const SizedBox(height: 16),
 
-                              if (joinedItems.isEmpty) ...[
-                                // show what Firestore returned vs what UI matched
-                                Text(
-                                  'Firestore memberships found: ${docs.length}\n'
-                                  'Queue IDs from Firestore: $debugQueueIds\n'
-                                  'But none matched skipit-queues documents',
-                                  style: const TextStyle(
+                              if (joinedItems.isEmpty)
+                                const Text(
+                                  'No queues matched',
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: Colors.redAccent,
                                   ),
-                                ),
-                              ] else
+                                )
+                              else
                                 GridView.builder(
                                   shrinkWrap: true,
                                   physics: const NeverScrollableScrollPhysics(),
                                   gridDelegate:
-                                      const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 2,
-                                    childAspectRatio: 0.85,
-                                    crossAxisSpacing: 16,
-                                    mainAxisSpacing: 16,
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: isSmallScreen ? 1 : 2,
+                                    childAspectRatio:
+                                        isSmallScreen ? 1.4 : 0.72,
+                                    crossAxisSpacing:
+                                        isSmallScreen ? 12 : 16,
+                                    mainAxisSpacing:
+                                        isSmallScreen ? 12 : 16,
                                   ),
                                   itemCount: joinedItems.length,
                                   itemBuilder: (context, index) {
@@ -470,7 +466,8 @@ class _HomePageState extends State<HomePage>
                                           ),
                                         );
                                       },
-                                      child: _buildQueueCard(joined, index),
+                                      child: _buildQueueCard(
+                                          joined, index, isSmallScreen),
                                     );
                                   },
                                 ),
@@ -480,7 +477,6 @@ class _HomePageState extends State<HomePage>
                       );
                     },
                   )
-
               ],
             ),
           ),
@@ -489,16 +485,68 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _buildQueueCard(_JoinedMembership joined, int index) {
+  /// Branded header with gradient + logo + greeting
+  Widget _buildHeader(String name, bool isSmallScreen) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        isSmallScreen ? 16 : 20,
+        isSmallScreen ? 14 : 18,
+        isSmallScreen ? 16 : 20,
+        isSmallScreen ? 14 : 18,
+      ),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [kPrimaryBlue, kMidBlue],
+        ),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        children: [
+          SvgPicture.asset(
+            'assets/logo.svg',
+            height: isSmallScreen ? 32 : 36,
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Hi $name!',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isSmallScreen ? 18 : 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _getGreeting(),
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: isSmallScreen ? 12 : 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQueueCard(
+      _JoinedMembership joined, int index, bool isSmallScreen) {
     final item = joined.item;
-    final isFeatured = index == 0;
-    final cardColor = isFeatured ? const Color(0xFF0C3C82) : Colors.white;
-    final textColor = isFeatured ? Colors.white : const Color(0xFF2D3142);
-    final subtitleColor = isFeatured ? Colors.white70 : Colors.grey[600];
-    final iconBgColor = isFeatured
-        ? Colors.white.withOpacity(0.2)
-        : const Color(0xFF0C3C82).withOpacity(0.1);
-    final iconColor = isFeatured ? Colors.white : const Color(0xFF0C3C82);
+
+    // Unified white card style with brand accents
+    const cardColor = Colors.white;
+    final textColor = kPrimaryBlue;
+    final subtitleColor = Colors.grey[600];
+    final iconBgColor = kPrimaryBlue.withOpacity(0.06);
+    const iconColor = kPrimaryBlue;
 
     return Material(
       color: Colors.transparent,
@@ -506,21 +554,17 @@ class _HomePageState extends State<HomePage>
         onTap: () => _showQueueActions(joined),
         borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: const EdgeInsets.all(14),
+          padding: EdgeInsets.all(isSmallScreen ? 12 : 14),
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isFeatured
-                  ? const Color(0xFF0C3C82).withOpacity(0.3)
-                  : Colors.grey.withOpacity(0.15),
+              color: Colors.grey.withOpacity(0.15),
               width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: isFeatured
-                    ? const Color(0xFF0C3C82).withOpacity(0.2)
-                    : Colors.black.withOpacity(0.04),
+                color: Colors.black.withOpacity(0.04),
                 blurRadius: 15,
                 offset: const Offset(0, 4),
               ),
@@ -529,12 +573,12 @@ class _HomePageState extends State<HomePage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // top row
+              // Top row
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: EdgeInsets.all(isSmallScreen ? 8 : 10),
                     decoration: BoxDecoration(
                       color: iconBgColor,
                       borderRadius: BorderRadius.circular(12),
@@ -542,13 +586,13 @@ class _HomePageState extends State<HomePage>
                     child: Icon(
                       _categoryIcon(item.category),
                       color: iconColor,
-                      size: 22,
+                      size: isSmallScreen ? 18 : 22,
                     ),
                   ),
                   PopupMenuButton<String>(
                     icon: Icon(
                       Icons.more_vert_rounded,
-                      color: isFeatured ? Colors.white : Colors.grey[400],
+                      color: Colors.grey[400],
                       size: 20,
                     ),
                     onSelected: (value) async {
@@ -561,7 +605,8 @@ class _HomePageState extends State<HomePage>
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                  content: Text('You left the queue.')),
+                                content: Text('You left the queue.'),
+                              ),
                             );
                           }
                         } on FirebaseFunctionsException catch (e) {
@@ -578,8 +623,9 @@ class _HomePageState extends State<HomePage>
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                  content:
-                                      Text('Unexpected error: $e')),
+                                content:
+                                    Text('Unexpected error: $e'),
+                              ),
                             );
                           }
                         }
@@ -594,9 +640,9 @@ class _HomePageState extends State<HomePage>
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: isSmallScreen ? 8 : 10),
 
-              // image
+              // Image
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: AspectRatio(
@@ -607,14 +653,22 @@ class _HomePageState extends State<HomePage>
                         child: Image.network(
                           item.imageUrl,
                           fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) {
+                            return Container(
+                              color: Colors.grey[300],
+                              child: const Icon(Icons.image_not_supported),
+                            );
+                          },
                         ),
                       ),
                       Positioned(
                         right: 8,
                         top: 8,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isSmallScreen ? 6 : 8,
+                            vertical: isSmallScreen ? 3 : 4,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.black.withOpacity(0.45),
                             borderRadius: BorderRadius.circular(8),
@@ -629,10 +683,10 @@ class _HomePageState extends State<HomePage>
                               const SizedBox(width: 4),
                               Text(
                                 item.rating.toStringAsFixed(1),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 12,
+                                  fontSize: isSmallScreen ? 10 : 12,
                                 ),
                               ),
                             ],
@@ -643,8 +697,10 @@ class _HomePageState extends State<HomePage>
                         left: 8,
                         top: 8,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isSmallScreen ? 6 : 8,
+                            vertical: isSmallScreen ? 3 : 4,
+                          ),
                           decoration: BoxDecoration(
                             color: (item.isOpen ? Colors.green : Colors.red)
                                 .withOpacity(0.85),
@@ -652,10 +708,10 @@ class _HomePageState extends State<HomePage>
                           ),
                           child: Text(
                             item.isOpen ? 'Open' : 'Closed',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
-                              fontSize: 11,
+                              fontSize: isSmallScreen ? 9 : 11,
                             ),
                           ),
                         ),
@@ -665,12 +721,13 @@ class _HomePageState extends State<HomePage>
                 ),
               ),
 
-              const Spacer(),
+             SizedBox(height: isSmallScreen ? 6 : 8),
+
 
               Text(
                 item.name,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: isSmallScreen ? 14 : 16,
                   fontWeight: FontWeight.w800,
                   color: textColor,
                 ),
@@ -682,32 +739,36 @@ class _HomePageState extends State<HomePage>
               Text(
                 '${item.category} • ${item.location}',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: isSmallScreen ? 10 : 12,
                   color: subtitleColor,
                   fontWeight: FontWeight.w500,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: isSmallScreen ? 6 : 8),
 
               Row(
                 children: [
-                  const Icon(Icons.access_time_rounded, size: 14),
+                  Icon(
+                    Icons.access_time_rounded,
+                    size: isSmallScreen ? 12 : 14,
+                    color: subtitleColor,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     item.waitTime,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: isSmallScreen ? 10 : 12,
                       color: subtitleColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const Spacer(),
+                  SizedBox(height: isSmallScreen ? 6 : 8),
                   Text(
                     '${(item.currentQueueSize ?? 0).clamp(0, 999)} in line',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: isSmallScreen ? 9 : 11,
                       color: subtitleColor,
                       fontWeight: FontWeight.w600,
                     ),
@@ -720,13 +781,9 @@ class _HomePageState extends State<HomePage>
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: ((item.currentQueueSize ?? 0) / 20).clamp(0.0, 1.0),
-                  backgroundColor: isFeatured
-                      ? Colors.white.withOpacity(0.3)
-                      : Colors.grey[200],
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isFeatured ? Colors.white : const Color(0xFF0C3C82),
-                  ),
-                  minHeight: 6,
+                  backgroundColor: Colors.grey[200],
+                  valueColor: const AlwaysStoppedAnimation<Color>(kPrimaryBlue),
+                  minHeight: isSmallScreen ? 5 : 6,
                 ),
               ),
             ],
@@ -749,32 +806,32 @@ class _HomePageState extends State<HomePage>
     return Icons.place_rounded;
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(bool isSmallScreen) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40),
+        padding: EdgeInsets.symmetric(vertical: isSmallScreen ? 30 : 40),
         child: Column(
           children: [
             Container(
-              width: 100,
-              height: 100,
+              width: isSmallScreen ? 80 : 100,
+              height: isSmallScreen ? 80 : 100,
               decoration: BoxDecoration(
-                color: Colors.grey[100],
+                color: kPrimaryBlue.withOpacity(0.06),
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.inbox_outlined,
-                size: 50,
-                color: Colors.grey[400],
+                size: isSmallScreen ? 40 : 50,
+                color: kPrimaryBlue.withOpacity(0.6),
               ),
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: isSmallScreen ? 16 : 20),
             Text(
               'No queues yet',
               style: TextStyle(
-                fontSize: 18,
+                fontSize: isSmallScreen ? 16 : 18,
                 fontWeight: FontWeight.w700,
-                color: Colors.grey[700],
+                color: kPrimaryBlue,
               ),
             ),
             const SizedBox(height: 8),
@@ -782,8 +839,8 @@ class _HomePageState extends State<HomePage>
               'Tap the button below to\njoin your first queue',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[500],
+                fontSize: isSmallScreen ? 12 : 14,
+                color: Colors.grey[600],
                 height: 1.4,
               ),
             ),
@@ -796,6 +853,9 @@ class _HomePageState extends State<HomePage>
   // ==== Add Queue Sheet ====
 
   void _openAddQueueSheet(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 360;
+
     final partyCtrl = TextEditingController();
     QueueItem? selected;
 
@@ -811,9 +871,9 @@ class _HomePageState extends State<HomePage>
           ),
           child: Padding(
             padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
+              left: isSmallScreen ? 16 : 20,
+              right: isSmallScreen ? 16 : 20,
+              top: isSmallScreen ? 16 : 20,
               bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 20,
             ),
             child: StatefulBuilder(
@@ -847,35 +907,37 @@ class _HomePageState extends State<HomePage>
                         child: Container(
                           width: 40,
                           height: 4,
-                          margin: const EdgeInsets.only(bottom: 20),
+                          margin:
+                              EdgeInsets.only(bottom: isSmallScreen ? 16 : 20),
                           decoration: BoxDecoration(
                             color: Colors.grey[300],
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Add Queue',
                         style: TextStyle(
-                          fontSize: 24,
+                          fontSize: isSmallScreen ? 20 : 24,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF2D3142),
+                          color: kPrimaryBlue,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      SizedBox(height: isSmallScreen ? 16 : 20),
 
-                      // place picker (uses skipit-queues via _allQueues)
+                      // Place picker
                       InkWell(
                         onTap: pickPlace,
                         borderRadius: BorderRadius.circular(16),
                         child: Container(
-                          padding: const EdgeInsets.all(16),
+                          padding:
+                              EdgeInsets.all(isSmallScreen ? 12 : 16),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF5F7FA),
+                            color: kSurface,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: selected != null
-                                  ? const Color(0xFF0C3C82)
+                                  ? kPrimaryBlue
                                   : Colors.grey.shade300,
                               width: 1.5,
                             ),
@@ -883,30 +945,33 @@ class _HomePageState extends State<HomePage>
                           child: Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(12),
+                                padding: EdgeInsets.all(
+                                    isSmallScreen ? 10 : 12),
                                 decoration: BoxDecoration(
-                                  color:
-                                      const Color(0xFF0C3C82).withOpacity(0.1),
+                                  color: kPrimaryBlue.withOpacity(0.1),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Icon(
                                   Icons.place_outlined,
-                                  color: Color(0xFF0C3C82),
+                                  color: kPrimaryBlue,
+                                  size: 22,
                                 ),
                               ),
                               const SizedBox(width: 16),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       selected?.name ?? 'Choose a place',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
-                                        fontSize: 16,
+                                        fontSize:
+                                            isSmallScreen ? 14 : 16,
                                         color: selected == null
                                             ? Colors.grey[600]
-                                            : const Color(0xFF2D3142),
+                                            : kPrimaryBlue,
                                       ),
                                     ),
                                     if (selected != null) ...[
@@ -915,40 +980,51 @@ class _HomePageState extends State<HomePage>
                                         '${selected!.category} • ${selected!.location}',
                                         style: TextStyle(
                                           color: Colors.grey[600],
-                                          fontSize: 13,
+                                          fontSize: isSmallScreen
+                                              ? 11
+                                              : 13,
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
                                       Row(
                                         children: [
-                                          const Icon(
+                                          Icon(
                                             Icons.star_rounded,
-                                            size: 14,
-                                            color: Color(0xFFFF6B35),
+                                            size: isSmallScreen
+                                                ? 12
+                                                : 14,
+                                            color: kAccentOrange,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            selected!.rating.toStringAsFixed(1),
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF2D3142),
+                                            selected!.rating
+                                                .toStringAsFixed(1),
+                                            style: TextStyle(
+                                              fontSize: isSmallScreen
+                                                  ? 11
+                                                  : 13,
+                                              fontWeight:
+                                                  FontWeight.w600,
+                                              color: kPrimaryBlue,
                                             ),
                                           ),
                                           const SizedBox(width: 12),
                                           const Icon(
                                             Icons.access_time_rounded,
                                             size: 14,
-                                            color: Color(0xFF0C3C82),
+                                            color: kPrimaryBlue,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
                                             selected!.waitTime,
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF2D3142),
+                                            style: TextStyle(
+                                              fontSize: isSmallScreen
+                                                  ? 11
+                                                  : 13,
+                                              fontWeight:
+                                                  FontWeight.w600,
+                                              color: kPrimaryBlue,
                                             ),
                                           ),
                                         ],
@@ -967,10 +1043,10 @@ class _HomePageState extends State<HomePage>
                       ),
                       const SizedBox(height: 16),
 
-                      // party size
+                      // Party size
                       Container(
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF5F7FA),
+                          color: kSurface,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: Colors.grey.shade300,
@@ -985,43 +1061,54 @@ class _HomePageState extends State<HomePage>
                             labelStyle: TextStyle(
                               color: Colors.grey[600],
                               fontWeight: FontWeight.w600,
+                              fontSize:
+                                  isSmallScreen ? 13 : 15,
                             ),
                             prefixIcon: Icon(
                               Icons.groups_rounded,
                               color: Colors.grey[600],
+                              size: isSmallScreen ? 20 : 24,
                             ),
                             border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
+                            contentPadding: EdgeInsets.symmetric(
                               horizontal: 16,
-                              vertical: 16,
+                              vertical:
+                                  isSmallScreen ? 14 : 16,
                             ),
                           ),
+                          style: TextStyle(
+                              fontSize: isSmallScreen ? 14 : 16),
                         ),
                       ),
                       const SizedBox(height: 24),
 
                       SizedBox(
                         width: double.infinity,
-                        height: 56,
+                        height: isSmallScreen ? 50 : 56,
                         child: ElevatedButton(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0C3C82),
-                            foregroundColor: Colors.white,
+                            backgroundColor: kAccentOrange,
+                            foregroundColor: kPrimaryBlue,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius:
+                                  BorderRadius.circular(16),
                             ),
                           ),
                           onPressed: () async {
                             if (selected == null) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(
                                 SnackBar(
-                                  content:
-                                      const Text('Please choose a place.'),
-                                  backgroundColor: const Color(0xFF0C3C82),
-                                  behavior: SnackBarBehavior.floating,
+                                  content: const Text(
+                                      'Please choose a place.'),
+                                  backgroundColor: kPrimaryBlue,
+                                  behavior:
+                                      SnackBarBehavior.floating,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius:
+                                        BorderRadius.circular(
+                                            12),
                                   ),
                                 ),
                               );
@@ -1036,43 +1123,59 @@ class _HomePageState extends State<HomePage>
 
                               Navigator.of(sheetContext).pop();
 
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(
                                 SnackBar(
                                   content: Text(
                                     'Queued at ${selected!.name}'
                                     '${size != null ? ' • $size people' : ''}'
                                     ' • Wait: ${selected!.waitTime}',
                                   ),
-                                  backgroundColor: const Color(0xFF0C3C82),
-                                  behavior: SnackBarBehavior.floating,
+                                  backgroundColor:
+                                      kPrimaryBlue,
+                                  behavior:
+                                      SnackBarBehavior.floating,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius:
+                                        BorderRadius.circular(
+                                            12),
                                   ),
                                 ),
                               );
                             } catch (e) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(
                                 SnackBar(
-                                  content:
-                                      Text('Failed to join queue: $e'),
-                                  backgroundColor: Colors.redAccent,
-                                  behavior: SnackBarBehavior.floating,
+                                  content: Text(
+                                      'Failed to join queue: $e'),
+                                  backgroundColor:
+                                      Colors.redAccent,
+                                  behavior:
+                                      SnackBarBehavior.floating,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius:
+                                        BorderRadius.circular(
+                                            12),
                                   ),
                                 ),
                               );
                             }
                           },
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: const [
-                              Icon(Icons.add_rounded, size: 24),
-                              SizedBox(width: 8),
+                            mainAxisAlignment:
+                                MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: isSmallScreen ? 20 : 24,
+                              ),
+                              const SizedBox(width: 8),
                               Text(
                                 'Add Queue',
                                 style: TextStyle(
-                                  fontSize: 18,
+                                  fontSize: isSmallScreen
+                                      ? 16
+                                      : 18,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -1092,7 +1195,10 @@ class _HomePageState extends State<HomePage>
   }
 
   void _showQueueActions(_JoinedMembership joined) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 360;
     final item = joined.item;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1100,51 +1206,64 @@ class _HomePageState extends State<HomePage>
         return Container(
           decoration: const BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius:
+                BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          padding: EdgeInsets.fromLTRB(
+            isSmallScreen ? 16 : 20,
+            isSmallScreen ? 12 : 16,
+            isSmallScreen ? 16 : 20,
+            isSmallScreen ? 20 : 24,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment:
+                CrossAxisAlignment.start,
             children: [
               Center(
                 child: Container(
                   width: 40,
                   height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
+                  margin: EdgeInsets.only(
+                      bottom: isSmallScreen ? 12 : 16),
                   decoration: BoxDecoration(
                     color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius:
+                        BorderRadius.circular(2),
                   ),
                 ),
               ),
               Text(
                 item.name,
-                style: const TextStyle(
-                  fontSize: 18,
+                style: TextStyle(
+                  fontSize: isSmallScreen ? 16 : 18,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF2D3142),
+                  color: kPrimaryBlue,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'You are currently in this queue.',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: isSmallScreen ? 11 : 13,
                   color: Colors.grey[600],
                 ),
               ),
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
-                height: 50,
+                height: isSmallScreen ? 46 : 50,
                 child: ElevatedButton.icon(
-                  icon: const Icon(Icons.logout_rounded, size: 20),
+                  icon: Icon(
+                    Icons.logout_rounded,
+                    size: isSmallScreen ? 18 : 20,
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.redAccent,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius:
+                          BorderRadius.circular(14),
                     ),
                     elevation: 0,
                   ),
@@ -1153,36 +1272,50 @@ class _HomePageState extends State<HomePage>
                     try {
                       await _customerActions.leaveQueue(
                         joined.queueId,
-                        membershipDocId: joined.membershipDocId,
+                        membershipDocId:
+                            joined.membershipDocId,
                       );
 
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(
                         SnackBar(
-                          content: Text('Left queue at ${item.name}'),
-                          backgroundColor: Colors.redAccent,
-                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                              'Left queue at ${item.name}'),
+                          backgroundColor:
+                              Colors.redAccent,
+                          behavior:
+                              SnackBarBehavior.floating,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius:
+                                BorderRadius.circular(
+                                    12),
                           ),
                         ),
                       );
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(
                         SnackBar(
-                          content: Text('Failed to leave queue: $e'),
-                          backgroundColor: Colors.redAccent,
-                          behavior: SnackBarBehavior.floating,
+                          content: Text(
+                              'Failed to leave queue: $e'),
+                          backgroundColor:
+                              Colors.redAccent,
+                          behavior:
+                              SnackBarBehavior.floating,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius:
+                                BorderRadius.circular(
+                                    12),
                           ),
                         ),
                       );
                     }
                   },
-                  label: const Text(
+                  label: Text(
                     'Leave queue',
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize:
+                          isSmallScreen ? 14 : 16,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1205,29 +1338,42 @@ class _PlacePickerSheet extends StatefulWidget {
   });
 
   @override
-  State<_PlacePickerSheet> createState() => _PlacePickerSheetState();
+  State<_PlacePickerSheet> createState() =>
+      _PlacePickerSheetState();
 }
 
-class _PlacePickerSheetState extends State<_PlacePickerSheet> {
+class _PlacePickerSheetState
+    extends State<_PlacePickerSheet> {
   String _query = '';
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth =
+        MediaQuery.of(context).size.width;
+    final isSmallScreen = screenWidth < 360;
+
     final filtered = widget.items
         .where((q) =>
-            q.name.toLowerCase().contains(_query.toLowerCase().trim()))
+            q.name.toLowerCase().contains(
+                  _query.toLowerCase().trim(),
+                ))
         .toList();
 
-    final favorites =
-        filtered.where((q) => widget.favoriteIds.contains(q.id)).toList();
-    final others = filtered.where((q) => !widget.favoriteIds.contains(q.id)).toList();
+    final favorites = filtered
+        .where((q) => widget.favoriteIds.contains(q.id))
+        .toList();
+    final others = filtered
+        .where((q) => !widget.favoriteIds.contains(q.id))
+        .toList();
 
     return Padding(
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        left: isSmallScreen ? 16 : 20,
+        right: isSmallScreen ? 16 : 20,
+        top: isSmallScreen ? 16 : 20,
+        bottom:
+            MediaQuery.of(context).viewInsets.bottom +
+                20,
       ),
       child: SafeArea(
         top: false,
@@ -1237,16 +1383,19 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
             Container(
               width: 40,
               height: 4,
-              margin: const EdgeInsets.only(bottom: 20),
+              margin: EdgeInsets.only(
+                  bottom: isSmallScreen ? 16 : 20),
               decoration: BoxDecoration(
                 color: Colors.grey[300],
-                borderRadius: BorderRadius.circular(2),
+                borderRadius:
+                    BorderRadius.circular(2),
               ),
             ),
             Container(
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F7FA),
-                borderRadius: BorderRadius.circular(16),
+                color: kSurface,
+                borderRadius:
+                    BorderRadius.circular(16),
                 border: Border.all(
                   color: Colors.grey.shade300,
                   width: 1.5,
@@ -1255,18 +1404,28 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
               child: TextField(
                 decoration: InputDecoration(
                   hintText: 'Search places',
-                  hintStyle: TextStyle(color: Colors.grey[500]),
+                  hintStyle: TextStyle(
+                    color: Colors.grey[500],
+                    fontSize:
+                        isSmallScreen ? 14 : 16,
+                  ),
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     color: Colors.grey[600],
+                    size: isSmallScreen ? 20 : 24,
                   ),
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(
+                  contentPadding:
+                      EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 16,
+                    vertical:
+                        isSmallScreen ? 14 : 16,
                   ),
                 ),
-                onChanged: (v) => setState(() => _query = v),
+                style: TextStyle(
+                    fontSize: isSmallScreen ? 14 : 16),
+                onChanged: (v) =>
+                    setState(() => _query = v),
               ),
             ),
             const SizedBox(height: 16),
@@ -1277,52 +1436,65 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
                   if (favorites.isNotEmpty) ...[
                     Padding(
                       padding:
-                          const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                          const EdgeInsets.fromLTRB(
+                              8, 12, 8, 12),
                       child: Row(
-                        children: const [
+                        children: [
                           Icon(
                             Icons.star_rounded,
-                            color: Color(0xFFFF6B35),
-                            size: 20,
+                            color: kAccentOrange,
+                            size:
+                                isSmallScreen ? 18 : 20,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Text(
                             'Favorites',
                             style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: Color(0xFF2D3142),
+                              fontWeight:
+                                  FontWeight.w800,
+                              fontSize:
+                                  isSmallScreen
+                                      ? 14
+                                      : 16,
+                              color: kPrimaryBlue,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    ...favorites.map(_tile),
+                    ...favorites.map(
+                        (q) => _tile(q, isSmallScreen)),
                     const SizedBox(height: 8),
                   ],
                   Padding(
                     padding:
-                        const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                        const EdgeInsets.fromLTRB(
+                            8, 12, 8, 12),
                     child: Row(
-                      children: const [
-                        Icon(
+                      children: [
+                        const Icon(
                           Icons.explore_outlined,
-                          color: Color(0xFF0C3C82),
+                          color: kPrimaryBlue,
                           size: 20,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Text(
                           'Explore',
                           style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            color: Color(0xFF2D3142),
+                            fontWeight:
+                                FontWeight.w800,
+                            fontSize:
+                                isSmallScreen
+                                    ? 14
+                                    : 16,
+                            color: kPrimaryBlue,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  ...others.map(_tile),
+                  ...others
+                      .map((q) => _tile(q, isSmallScreen)),
                 ],
               ),
             ),
@@ -1332,22 +1504,27 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
     );
   }
 
-  Widget _tile(QueueItem q) {
-    final isFavorite = widget.favoriteIds.contains(q.id);
+  Widget _tile(QueueItem q, bool isSmallScreen) {
+    final isFavorite =
+        widget.favoriteIds.contains(q.id);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        color: const Color(0xFFF5F7FA),
+        borderRadius:
+            BorderRadius.circular(16),
+        color: kSurface,
       ),
       child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: isSmallScreen ? 12 : 16,
+          vertical: isSmallScreen ? 6 : 8,
+        ),
         leading: Container(
-          width: 56,
-          height: 56,
+          width: isSmallScreen ? 50 : 56,
+          height: isSmallScreen ? 50 : 56,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius:
+                BorderRadius.circular(12),
             image: DecorationImage(
               image: NetworkImage(q.imageUrl),
               fit: BoxFit.cover,
@@ -1356,10 +1533,10 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
         ),
         title: Text(
           q.name,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w700,
-            fontSize: 16,
-            color: Color(0xFF2D3142),
+            fontSize: isSmallScreen ? 14 : 16,
+            color: kPrimaryBlue,
           ),
         ),
         subtitle: Padding(
@@ -1367,17 +1544,18 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
           child: Text(
             '${q.category} • ${q.location} • ${q.waitTime}',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: isSmallScreen ? 11 : 13,
               color: Colors.grey[600],
               fontWeight: FontWeight.w500,
             ),
           ),
         ),
         trailing: isFavorite
-            ? const Icon(
+            ? Icon(
                 Icons.star_rounded,
-                color: Color(0xFFFF6B35),
-                size: 24,
+                color: kAccentOrange,
+                size:
+                    isSmallScreen ? 20 : 24,
               )
             : null,
         onTap: () => Navigator.of(context).pop(q),
