@@ -15,6 +15,7 @@ import 'screens/business_signup_page.dart';
 import 'screens/business_home_page.dart';
 import 'widgets/app_scaffold.dart';
 
+// entry point for the whole app and where we wire up routing
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -25,11 +26,13 @@ Future<void> main() async {
   runApp(const Team102App());
 }
 
+// root widget for SkipIt, holds the GoRouter and theme
 class Team102App extends StatelessWidget {
   const Team102App({super.key});
 
   @override
   Widget build(BuildContext context) {
+    // all navigation is defined here so screens can stay focused on UI
     final router = GoRouter(
       initialLocation: '/welcome',
       routes: [
@@ -39,6 +42,7 @@ class Team102App extends StatelessWidget {
         GoRoute(path: '/business-signup', builder: (_, __) => const BusinessSignUpPage()),
         GoRoute(path: '/business-home', builder: (_, __) => const BusinessHomePage()),
       
+        // shell with bottom navigation tabs for the main customer experience
         ShellRoute(
           builder: (context, state, child) => AppScaffold(child:child), 
           routes: [
