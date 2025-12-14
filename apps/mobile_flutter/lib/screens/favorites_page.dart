@@ -457,6 +457,10 @@ class _FavoriteCardState extends State<_FavoriteCard>
                           ),
                         ),
                         const SizedBox(width: 8),
+                        _unfavoriteButton(),
+
+                        const SizedBox(width: 6),
+
                         _isJoining
                             ? const SizedBox(
                                 width: 88,
@@ -465,63 +469,44 @@ class _FavoriteCardState extends State<_FavoriteCard>
                                   child: SizedBox(
                                     width: 20,
                                     height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                    child: CircularProgressIndicator(strokeWidth: 2),
                                   ),
                                 ),
                               )
                             : Container(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                 decoration: BoxDecoration(
                                   color: widget.item.isOpen
-                                      ? _statusColor()
-                                          .withOpacity(0.1)
+                                      ? _statusColor().withOpacity(0.1)
                                       : const Color(0xFFF1F5F9),
-                                  borderRadius:
-                                      BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
                                     color: widget.item.isOpen
-                                        ? _statusColor()
-                                            .withOpacity(0.2)
-                                        : const Color(
-                                            0xFFE2E8F0),
+                                        ? _statusColor().withOpacity(0.2)
+                                        : const Color(0xFFE2E8F0),
                                   ),
                                 ),
                                 child: Column(
-                                  mainAxisSize:
-                                      MainAxisSize.min,
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      widget.item.isOpen
-                                          ? Icons
-                                              .add_circle_outline
-                                          : Icons.lock_outline,
+                                      widget.item.isOpen ? Icons.add_circle_outline : Icons.lock_outline,
                                       size: 20,
-                                      color: widget.item.isOpen
-                                          ? _statusColor()
-                                          : const Color(
-                                              0xFF94A3B8),
+                                      color: widget.item.isOpen ? _statusColor() : const Color(0xFF94A3B8),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
                                       _statusText(),
                                       style: TextStyle(
                                         fontSize: 10,
-                                        fontWeight:
-                                            FontWeight.w600,
-                                        color: widget.item.isOpen
-                                            ? _statusColor()
-                                            : const Color(
-                                                0xFF94A3B8),
+                                        fontWeight: FontWeight.w600,
+                                        color: widget.item.isOpen ? _statusColor() : const Color(0xFF94A3B8),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
+
                       ],
                     ),
                   ),
@@ -594,6 +579,26 @@ class _FavoriteCardState extends State<_FavoriteCard>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _unfavoriteButton() {
+    const red = Color(0xFFEF4444);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: widget.onUnfavorite,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Icon(
+            Icons.favorite,
+            color: red,
+            size: 22,
+          ),
+        ),
       ),
     );
   }
