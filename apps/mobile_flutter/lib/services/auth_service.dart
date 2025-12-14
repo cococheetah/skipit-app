@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
+// tiny wrapper around FirebaseAuth so we do not sprinkle auth calls everywhere
 class AuthService {
   final _auth = FirebaseAuth.instance;
 

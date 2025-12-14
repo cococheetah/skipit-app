@@ -11,6 +11,8 @@ import 'screens/home_page.dart';
 import 'screens/explore_page.dart';
 import 'screens/favorites_page.dart';
 import 'screens/profile_page.dart';
+import 'screens/business_signup_page.dart';
+import 'screens/business_home_page.dart';
 import 'widgets/app_scaffold.dart';
 
 Future<void> main() async {
@@ -34,6 +36,8 @@ class Team102App extends StatelessWidget {
         GoRoute(path: '/welcome', builder: (_, __) => const WelcomePage()),
         GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
         GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
+        GoRoute(path: '/business-signup', builder: (_, __) => const BusinessSignUpPage()),
+        GoRoute(path: '/business-home', builder: (_, __) => const BusinessHomePage()),
       
         ShellRoute(
           builder: (context, state, child) => AppScaffold(child:child), 

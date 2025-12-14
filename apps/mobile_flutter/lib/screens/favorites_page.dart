@@ -6,8 +6,7 @@ import '../services/favorites_service.dart';
 import '../services/customer_actions_service.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
-
-
+// customer view of saved places they like to jump back into
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
 
@@ -41,6 +40,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
     }
   }
 
+  // build the local list of favorites from mockQueueItems and apply our sorting rules
   List<FavoriteQueueItem> _buildFavorites(Set<String> favoriteIds) {
     final favorites = mockQueueItems
         .where((item) => favoriteIds.contains(item.id))
@@ -79,6 +79,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
     return favorites;
   }
 
+  // quick helper for when a user taps join from a favorite
   Future<void> _handleJoinQueue(
   BuildContext context,
   FavoriteQueueItem item,
