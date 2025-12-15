@@ -22,6 +22,14 @@ class BusinessActions {
     return Map<String, dynamic>.from(res.data as Map);
   }
 
+  Future<void> updateStatus(String queueId, String status) async {
+    final fn = _functions.httpsCallable('updateQueueSettings');
+    await fn.call(<String, dynamic>{
+      'queueId': queueId,
+      'patch': {'status': status},
+    });
+  }
+
   Future<bool> serveMember(String queueId, String memberId) async {
     final fn = _functions.httpsCallable('serveMember');
     final res = await fn.call(<String, dynamic>{

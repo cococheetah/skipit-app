@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'dart:math' as math;
 
 import '../models/queue_item.dart';
 import '../services/favorites_service.dart';
@@ -144,16 +145,45 @@ class _HomePageState extends State<HomePage>
       try {
         final data = d.data();
         final queueId = _queueIdFromData(data, d.id);
+        final position =
+            (data['position'] is num) ? (data['position'] as num).toInt() : null;
 
         final qSnap =
             await firestore.collection('skipit-queues').doc(queueId).get();
         if (!qSnap.exists) return null;
 
+        final qData = qSnap.data() ?? {};
         final item = queueItemFromDoc(qSnap);
+        final waitingCount = (qData['waitingCount'] is num)
+            ? (qData['waitingCount'] as num).toInt()
+            : 0;
+        final avgWaitSecondsRaw = qData['averageWaitSeconds'];
+        final avgServiceSecondsRaw = qData['averageServiceSeconds'];
+        final avgPerPartySeconds =
+            avgWaitSecondsRaw is num && avgWaitSecondsRaw > 0
+                ? avgWaitSecondsRaw.toDouble()
+                : (avgServiceSecondsRaw is num && avgServiceSecondsRaw > 0
+                    ? avgServiceSecondsRaw.toDouble()
+                    : 300.0);
+
+        final aheadCount =
+            position != null ? math.max(0, position - 1) : null;
+        final behindCount = position != null
+            ? math.max(0, waitingCount - position)
+            : null;
+        final estSeconds =
+            aheadCount != null ? aheadCount * avgPerPartySeconds : null;
+
         return _JoinedMembership(
           item: item,
           queueId: queueId,
           membershipDocId: d.id,
+          position: position,
+          aheadCount: aheadCount,
+          behindCount: behindCount,
+          estimatedWait: estSeconds != null
+              ? Duration(seconds: estSeconds.round())
+              : null,
         );
       } catch (e) {
         debugPrint('Failed to load membership doc ${d.id}: $e');
@@ -540,6 +570,14 @@ class _HomePageState extends State<HomePage>
   Widget _buildQueueCard(
       _JoinedMembership joined, int index, bool isSmallScreen) {
     final item = joined.item;
+    final etaLabel = joined.estimatedWait != null
+        ? 'ETA ~${_formatDuration(joined.estimatedWait!)}'
+        : item.waitTime;
+    final aheadLabel = joined.aheadCount != null
+        ? '${joined.aheadCount} ahead'
+        : '${(item.currentQueueSize ?? 0).clamp(0, 999)} waiting';
+    final behindLabel =
+        joined.behindCount != null ? '${joined.behindCount} behind' : null;
 
     // Unified white card style with brand accents
     const cardColor = Colors.white;
@@ -757,16 +795,24 @@ class _HomePageState extends State<HomePage>
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    item.waitTime,
+                    etaLabel,
                     style: TextStyle(
                       fontSize: isSmallScreen ? 10 : 12,
                       color: subtitleColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  SizedBox(height: isSmallScreen ? 6 : 8),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.people_outline_rounded,
+                    size: isSmallScreen ? 12 : 14,
+                    color: subtitleColor,
+                  ),
+                  const SizedBox(width: 4),
                   Text(
-                    '${(item.currentQueueSize ?? 0).clamp(0, 999)} in line',
+                    behindLabel != null
+                        ? '$aheadLabel • $behindLabel'
+                        : aheadLabel,
                     style: TextStyle(
                       fontSize: isSmallScreen ? 9 : 11,
                       color: subtitleColor,
@@ -848,6 +894,20 @@ class _HomePageState extends State<HomePage>
         ),
       ),
     );
+  }
+
+  String _formatDuration(Duration duration) {
+    if (duration.inHours >= 1) {
+      final mins = duration.inMinutes.remainder(60);
+      return mins > 0 ? '${duration.inHours}h ${mins}m' : '${duration.inHours}h';
+    }
+    if (duration.inMinutes >= 1) {
+      final secs = duration.inSeconds.remainder(60);
+      return duration.inMinutes < 5 && secs > 0
+          ? '${duration.inMinutes}m ${secs}s'
+          : '${duration.inMinutes}m';
+    }
+    return '${duration.inSeconds}s';
   }
 
   // ==== Add Queue Sheet ====
@@ -1569,9 +1629,17 @@ class _JoinedMembership {
     required this.item,
     required this.queueId,
     required this.membershipDocId,
+    this.position,
+    this.aheadCount,
+    this.behindCount,
+    this.estimatedWait,
   });
 
   final QueueItem item;
   final String queueId;
   final String membershipDocId;
+  final int? position;
+  final int? aheadCount;
+  final int? behindCount;
+  final Duration? estimatedWait;
 }

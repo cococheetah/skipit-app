@@ -19,6 +19,7 @@ type MemberDoc = {
 };
 
 const NOTIFY_TOP_N = 3;
+const DEFAULT_AVG_WAIT_SECONDS = 300;
 
 async function recomputePositionsAndStats(
   queueId: string,
@@ -27,6 +28,12 @@ async function recomputePositionsAndStats(
 ) {
   const qRef = db.collection("skipit-queues").doc(queueId);
   const membersCol = qRef.collection("members");
+
+  const queueSnap = await qRef.get();
+  const avgSrvSeconds = (() => {
+    const raw = queueSnap.get("averageServiceSeconds");
+    return typeof raw === "number" && raw > 0 ? raw : DEFAULT_AVG_WAIT_SECONDS;
+  })();
 
   // Get all waiting members ordered by joinedAt
   const waitingSnap = await membersCol
@@ -59,10 +66,19 @@ async function recomputePositionsAndStats(
   }
 
   // Update denormalized stats on the queue
+  const etaSeconds = waitingSnap.size * avgSrvSeconds;
+  const etaMinutes = Math.ceil(etaSeconds / 60);
+  const waitLabel =
+    etaMinutes >= 60
+      ? `${(etaMinutes / 60).toFixed(1)} hr`
+      : `${etaMinutes} min`;
+
   batch.set(
     qRef,
     {
       waitingCount: waitingSnap.size,
+      waitTime: waitLabel,
+      waitTimeSeconds: etaSeconds,
       lastUpdated: FieldValue.serverTimestamp(),
     },
     { merge: true }
@@ -124,8 +140,10 @@ export const onMembersWrite = onDocumentWritten(
       memberId: string;
     };
 
-  const before = (event.data?.before?.data() as MemberDoc | undefined) ?? undefined;
-  const after = (event.data?.after?.data() as MemberDoc | undefined) ?? undefined;
+    const before =
+      (event.data?.before?.data() as MemberDoc | undefined) ?? undefined;
+    const after =
+      (event.data?.after?.data() as MemberDoc | undefined) ?? undefined;
 
     const isCreate = !!after && !before;
     const isDelete = !!before && !after;
@@ -169,5 +187,42 @@ export const onMembersWrite = onDocumentWritten(
       queueId,
       enterers.map((e) => ({ uid: e.uid, newPos: e.newPos }))
     );
+
+    // update average wait time when a member is served
+    const becameServed = (after?.status ?? null) === "served" && before?.status !== "served";
+    if (becameServed) {
+      const joinedAt = after?.joinedAt ?? before?.joinedAt;
+      const servedAt = after?.servedAt ?? admin.firestore.Timestamp.now();
+      if (joinedAt) {
+        const waitSeconds = Math.max(
+          0,
+          Math.round((servedAt.toMillis() - joinedAt.toMillis()) / 1000)
+        );
+
+        const qRef = db.collection("skipit-queues").doc(queueId);
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(qRef);
+          const prevAvg =
+            (snap.get("averageWaitSeconds") as number | undefined) ??
+            DEFAULT_AVG_WAIT_SECONDS;
+          const sampleCount = (snap.get("waitSamples") as number | undefined) ?? 0;
+          const newCount = sampleCount + 1;
+          const newAvg = prevAvg + (waitSeconds - prevAvg) / newCount;
+          const ratePerMin = newAvg > 0 ? 60 / newAvg : null;
+
+          tx.set(
+            qRef,
+            {
+              averageWaitSeconds: newAvg,
+              waitSamples: newCount,
+              lastWaitSeconds: waitSeconds,
+              avgServiceRatePerMin: ratePerMin,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        });
+      }
+    }
   }
 );

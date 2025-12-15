@@ -4,7 +4,7 @@ import 'package:mobile_flutter/screens/login_page.dart';
 import 'package:mobile_flutter/screens/signup_page.dart';
 
 class WelcomePage extends StatelessWidget {
-  const WelcomePage({Key? key}) : super(key: key);
+  const WelcomePage({super.key});
 
   @override
   Widget build(BuildContext context) {

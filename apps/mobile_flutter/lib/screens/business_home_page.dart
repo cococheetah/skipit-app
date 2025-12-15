@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,11 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
   // entry point for business actions that hit Cloud Functions or Firestore
   final _businessActions = BusinessActions();
   bool _serving = false;
+  bool _autoEstimate = true;
+  bool _updatingStatus = false;
+  double? _manualMinutesConfirmed;
+  final TextEditingController _manualAverageController =
+      TextEditingController();
 
   // serve whoever is currently first in line
   Future<void> _serveNext(String queueId) async {
@@ -83,6 +89,31 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
       );
     } finally {
       if (mounted) setState(() => _serving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _manualAverageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _setStatus(String queueId, String status) async {
+    if (_updatingStatus) return;
+    setState(() => _updatingStatus = true);
+    try {
+      await _businessActions.updateStatus(queueId, status);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Queue status set to ${status.toUpperCase()}.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update status: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _updatingStatus = false);
     }
   }
 
@@ -157,109 +188,313 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
                   ? (data['waitingCount'] as num).toInt()
                   : 0;
               final status = (data['status'] ?? 'open').toString();
+              final averageWaitSeconds = data['averageWaitSeconds'] is num
+                  ? (data['averageWaitSeconds'] as num).toDouble()
+                  : null;
+              final averageServiceSeconds = data['averageServiceSeconds'] is num
+                  ? (data['averageServiceSeconds'] as num).toDouble()
+                  : 300;
+              final waitSamples = data['waitSamples'] is num
+                  ? (data['waitSamples'] as num).toInt()
+                  : 0;
+
+              // manual input with the latest observed average if the user has not typed anything yet
+              if (_manualAverageController.text.isEmpty &&
+                  (averageWaitSeconds ?? averageServiceSeconds) > 0) {
+                final seedMinutes =
+                    ((averageWaitSeconds ?? averageServiceSeconds) / 60)
+                        .clamp(0, 999)
+                        .toDouble()
+                        .toStringAsFixed(1);
+                _manualAverageController.text = seedMinutes;
+                _manualMinutesConfirmed ??=
+                    double.tryParse(seedMinutes) ?? _manualMinutesConfirmed;
+              }
+
+              final manualAvgMinutes =
+                  double.tryParse(_manualAverageController.text);
+              final manualConfirmedMinutes =
+                  _autoEstimate ? null : _manualMinutesConfirmed;
+              final effectiveAvgSeconds = _autoEstimate
+                  ? (averageWaitSeconds ?? averageServiceSeconds)
+                  : ((manualConfirmedMinutes != null &&
+                          manualConfirmedMinutes > 0)
+                      ? manualConfirmedMinutes * 60
+                      : (averageWaitSeconds ?? averageServiceSeconds));
+              final averagePerParty = (effectiveAvgSeconds > 0)
+                  ? Duration(seconds: effectiveAvgSeconds.round())
+                  : null;
 
               return Padding(
                 padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$category • Status: ${status.toUpperCase()}',
-                      style: TextStyle(color: Colors.grey[700]),
-                    ),
-                    const SizedBox(height: 16),
-                    Card(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 2,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.blue.shade50,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(Icons.people_alt_rounded,
-                                  color: Colors.blue, size: 30),
-                            ),
-                            const SizedBox(width: 14),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Current queue size',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '$waiting waiting',
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  Row(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ElevatedButton.icon(
-                        onPressed:
-                              _serving || waiting <= 0 ? null : () => _serveNext(queueId),
-                          icon: _serving
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.playlist_remove_rounded),
-                          label: const Text('Serve next'),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.bold,
                         ),
-                        const SizedBox(width: 12)
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Queue ID: $queueId',
-                      style: TextStyle(color: Colors.grey[700]),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'More business tools coming soon..!',
-                      style: TextStyle(color: Colors.grey[800], height: 1.4),
-                    ),
-                    const SizedBox(height: 16),
-                    Expanded(
-                      child: _WaitingList(
-                        queueId: queueId,
-                        serving: _serving,
-                        onServeMember: (memberId, partySize) =>
-                            _serveSpecific(queueId, memberId, partySize: partySize),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        '$category • Status: ${status.toUpperCase()}',
+                        style: TextStyle(color: Colors.grey[700]),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ActionChip(
+                            label: Text(
+                              _updatingStatus
+                                  ? 'Updating...'
+                                  : 'Open',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            avatar: const Icon(Icons.check_circle, color: Colors.green),
+                            onPressed: _updatingStatus || status == 'open'
+                                ? null
+                                : () => _setStatus(queueId, 'open'),
+                          ),
+                          ActionChip(
+                            label: Text(
+                              _updatingStatus ? 'Updating...' : 'Preparing',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            avatar: const Icon(Icons.schedule_rounded,
+                                color: Colors.orange),
+                            onPressed: _updatingStatus || status == 'preparing'
+                                ? null
+                                : () => _setStatus(queueId, 'preparing'),
+                          ),
+                          ActionChip(
+                            label: Text(
+                              _updatingStatus ? 'Updating...' : 'Closed',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            avatar:
+                                const Icon(Icons.stop_circle, color: Colors.red),
+                            onPressed: _updatingStatus || status == 'closed'
+                                ? null
+                                : () => _setStatus(queueId, 'closed'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        elevation: 2,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue.shade50,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Icon(Icons.people_alt_rounded,
+                                    color: Colors.blue, size: 30),
+                              ),
+                              const SizedBox(width: 14),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Current queue size',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '$waiting waiting',
+                                    style: const TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        elevation: 2,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.shade50,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(Icons.timer_rounded,
+                                        color: Colors.green, size: 30),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Average wait time',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        averagePerParty != null
+                                            ? _formatDuration(averagePerParty)
+                                            : 'No wait data yet',
+                                        style: const TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _autoEstimate
+                                            ? (waitSamples > 0
+                                                ? 'Auto from $waitSamples served parties'
+                                                : 'Auto fallback to your default service time')
+                                            : 'Manual estimate in use',
+                                        style: TextStyle(color: Colors.grey[700]),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Auto-calculate wait times'),
+                              subtitle: const Text(
+                                  'Use observed averages to estimate each party’s time left.'),
+                              value: _autoEstimate,
+                              onChanged: (val) {
+                                setState(() => _autoEstimate = val);
+                              },
+                            ),
+                            if (!_autoEstimate) ...[
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _manualAverageController,
+                                keyboardType: const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                decoration: const InputDecoration(
+                                  labelText: 'Average wait per party (minutes)',
+                                  helperText:
+                                      'Used to project the remaining time for each party.',
+                                  prefixIcon: Icon(Icons.edit_calendar_outlined),
+                                ),
+                                onChanged: (_) => setState(() {}),
+                              ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: ElevatedButton.icon(
+                                  onPressed: (manualAvgMinutes != null &&
+                                          manualAvgMinutes > 0 &&
+                                          (_manualMinutesConfirmed == null ||
+                                              (_manualMinutesConfirmed! -
+                                                      manualAvgMinutes)
+                                                  .abs() >
+                                                  0.001))
+                                      ? () {
+                                          setState(() {
+                                            _manualMinutesConfirmed = manualAvgMinutes;
+                                          });
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                  'Manual average saved at ${manualAvgMinutes.toStringAsFixed(1)} minutes per party.'),
+                                            ),
+                                          );
+                                        }
+                                      : null,
+                                  icon: const Icon(Icons.check_circle_outline),
+                                  label: const Text('OK'),
+                                ),
+                              ),
+                            ],
+                              const SizedBox(height: 8),
+                              Text(
+                                averagePerParty != null
+                                    ? 'Estimated wait = ${_formatDuration(averagePerParty)} × parties ahead.'
+                                    : 'Set an average to unlock per-party estimates.',
+                                style: TextStyle(
+                                  color: Colors.grey[700],
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: _serving || waiting <= 0
+                                ? null
+                                : () => _serveNext(queueId),
+                            icon: _serving
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.playlist_remove_rounded),
+                            label: const Text('Serve next'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Queue ID: $queueId',
+                        style: TextStyle(color: Colors.grey[700]),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 420,
+                        child: _WaitingList(
+                          queueId: queueId,
+                          serving: _serving,
+                          averagePerParty: averagePerParty,
+                          onServeMember: (memberId, partySize) => _serveSpecific(
+                            queueId,
+                            memberId,
+                            partySize: partySize,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             },
@@ -276,11 +511,13 @@ class _WaitingList extends StatelessWidget {
     required this.queueId,
     required this.serving,
     required this.onServeMember,
+    required this.averagePerParty,
   });
 
   final String queueId;
   final bool serving;
   final void Function(String memberId, int? partySize) onServeMember;
+  final Duration? averagePerParty;
 
   @override
   Widget build(BuildContext context) {
@@ -308,54 +545,105 @@ class _WaitingList extends StatelessWidget {
           );
         }
 
-        return ListView.separated(
-          itemCount: docs.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (context, i) {
-            final d = docs[i];
-            final data = d.data();
-            final partySize = (data['partySize'] is num)
-                ? (data['partySize'] as num).toInt()
-                : 1;
-            final pos = (data['position'] is num)
-                ? (data['position'] as num).toInt()
-                : i + 1;
-            return Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: Colors.blue.shade50,
-                  child: Text(
-                    '$pos',
-                    style: const TextStyle(color: Colors.blue),
+        return StreamBuilder<DateTime>(
+          stream: Stream<DateTime>.periodic(
+            const Duration(seconds: 15),
+            (_) => DateTime.now(),
+          ),
+          initialData: DateTime.now(),
+          builder: (context, tick) {
+            final now = tick.data ?? DateTime.now();
+            return ListView.separated(
+              itemCount: docs.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final d = docs[i];
+                final data = d.data();
+                final partySize = (data['partySize'] is num)
+                    ? (data['partySize'] as num).toInt()
+                    : 1;
+                final pos = (data['position'] is num)
+                    ? (data['position'] as num).toInt()
+                    : i + 1;
+                DateTime? joinedAt;
+                final joinedField = data['joinedAt'];
+                if (joinedField is Timestamp) joinedAt = joinedField.toDate();
+                final waited = joinedAt != null
+                    ? (now.isAfter(joinedAt)
+                        ? now.difference(joinedAt)
+                        : joinedAt.difference(now))
+                    : Duration.zero;
+                Duration? remaining;
+                if (averagePerParty != null) {
+                  final ahead = (pos - 1).clamp(0, 9999);
+                  remaining = averagePerParty! * ahead;
+                  if (remaining.isNegative) remaining = Duration.zero;
+                }
+                return Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ),
-                title: Text('Party of $partySize'),
-                subtitle: Text(
-                  'Member ID: ${d.id}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.grey[700]),
-                ),
-                trailing: TextButton(
-                  onPressed: serving ? null : () => onServeMember(d.id, partySize),
-                  child: serving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Serve now'),
-                ),
-              ),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.blue.shade50,
+                      child: Text(
+                        '$pos',
+                        style: const TextStyle(color: Colors.blue),
+                      ),
+                    ),
+                    title: Text('Party of $partySize'),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Member ID: ${d.id}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.grey[700]),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          remaining != null
+                              ? 'About ${_formatDuration(remaining)} until turn • waited ${_formatDuration(waited)}'
+                              : 'Waited ${_formatDuration(waited)}',
+                          style: TextStyle(color: Colors.grey[700]),
+                        ),
+                      ],
+                    ),
+                    trailing: TextButton(
+                      onPressed:
+                          serving ? null : () => onServeMember(d.id, partySize),
+                      child: serving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Serve now'),
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
       },
     );
   }
+}
+
+String _formatDuration(Duration duration) {
+  if (duration.inHours >= 1) {
+    final mins = duration.inMinutes.remainder(60);
+    return mins > 0 ? '${duration.inHours}h ${mins}m' : '${duration.inHours}h';
+  }
+  if (duration.inMinutes >= 1) {
+    final secs = duration.inSeconds.remainder(60);
+    return duration.inMinutes < 5 && secs > 0
+        ? '${duration.inMinutes}m ${secs}s'
+        : '${duration.inMinutes}m';
+  }
+  return '${duration.inSeconds}s';
 }
 
 // simple empty state when this business does not have a queue set up yet
