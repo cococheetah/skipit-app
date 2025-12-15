@@ -42,24 +42,7 @@ class Team102App extends StatelessWidget {
         GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
         GoRoute(path: '/business-signup', builder: (_, __) => const BusinessSignUpPage()),
         GoRoute(path: '/business-home', builder: (_, __) => const BusinessHomePage()),
-        GoRoute(
-          path: '/business-settings',
-          pageBuilder: (context, state) => CustomTransitionPage(
-            child: const BusinessSettingsPage(),
-            transitionsBuilder:
-                (context, animation, secondaryAnimation, child) {
-              final curved =
-                  CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-              final offset =
-                  Tween(begin: const Offset(1, 0), end: Offset.zero)
-                      .animate(curved);
-              return SlideTransition(
-                position: offset,
-                child: child,
-              );
-            },
-          ),
-        ),
+        GoRoute(path: '/business-settings', builder: (_, __) => const BusinessSettingsPage()),
       
         // shell with bottom navigation tabs for the main customer experience
         ShellRoute(

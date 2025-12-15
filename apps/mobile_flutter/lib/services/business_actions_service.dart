@@ -30,6 +30,14 @@ class BusinessActions {
     });
   }
 
+  Future<void> updateLocation(String queueId, String location) async {
+    final fn = _functions.httpsCallable('updateQueueSettings');
+    await fn.call(<String, dynamic>{
+      'queueId': queueId,
+      'patch': {'location': location},
+    });
+  }
+
   Future<bool> serveMember(String queueId, String memberId) async {
     final fn = _functions.httpsCallable('serveMember');
     final res = await fn.call(<String, dynamic>{

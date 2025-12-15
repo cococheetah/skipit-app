@@ -135,6 +135,11 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
         title: const Text('Business Home'),
         actions: [
           IconButton(
+            tooltip: 'Settings',
+            onPressed: () => context.go('/business-settings'),
+            icon: const Icon(Icons.settings),
+          ),
+          IconButton(
             tooltip: 'Sign out',
             onPressed: () async {
               await AuthService().signOut();
@@ -197,6 +202,7 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
               final waitSamples = data['waitSamples'] is num
                   ? (data['waitSamples'] as num).toInt()
                   : 0;
+              final location = (data['location'] ?? '').toString();
 
               // manual input with the latest observed average if the user has not typed anything yet
               if (_manualAverageController.text.isEmpty &&
@@ -210,9 +216,6 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
                 _manualMinutesConfirmed ??=
                     double.tryParse(seedMinutes) ?? _manualMinutesConfirmed;
               }
-
-              final manualAvgMinutes =
-                  double.tryParse(_manualAverageController.text);
               final manualConfirmedMinutes =
                   _autoEstimate ? null : _manualMinutesConfirmed;
               final effectiveAvgSeconds = _autoEstimate
@@ -233,18 +236,86 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.bold,
+                        category,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Colors.grey[700],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$category • Status: ${status.toUpperCase()}',
-                        style: TextStyle(color: Colors.grey[700]),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  name,
+                                  style: const TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: status == 'open'
+                                        ? Colors.green.withOpacity(0.12)
+                                        : status == 'preparing'
+                                            ? Colors.orange.withOpacity(0.12)
+                                            : Colors.red.withOpacity(0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    status.toUpperCase(),
+                                    style: TextStyle(
+                                      color: status == 'open'
+                                          ? Colors.green.shade700
+                                          : status == 'preparing'
+                                              ? Colors.orange.shade700
+                                              : Colors.red.shade700,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.place_outlined,
+                                  size: 20, color: Colors.grey),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 200),
+                                child: Text(
+                                  location.isNotEmpty
+                                      ? location
+                                      : 'No location set',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    color: location.isNotEmpty
+                                        ? Colors.black
+                                        : Colors.grey[600],
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -398,45 +469,62 @@ class _BusinessHomePageState extends State<BusinessHomePage> {
                             ),
                             if (!_autoEstimate) ...[
                               const SizedBox(height: 8),
-                              TextField(
-                                controller: _manualAverageController,
-                                keyboardType: const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                decoration: const InputDecoration(
-                                  labelText: 'Average wait per party (minutes)',
-                                  helperText:
-                                      'Used to project the remaining time for each party.',
-                                  prefixIcon: Icon(Icons.edit_calendar_outlined),
-                                ),
-                                onChanged: (_) => setState(() {}),
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: ElevatedButton.icon(
-                                  onPressed: (manualAvgMinutes != null &&
-                                          manualAvgMinutes > 0 &&
-                                          (_manualMinutesConfirmed == null ||
-                                              (_manualMinutesConfirmed! -
-                                                      manualAvgMinutes)
-                                                  .abs() >
-                                                  0.001))
-                                      ? () {
-                                          setState(() {
-                                            _manualMinutesConfirmed = manualAvgMinutes;
-                                          });
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                  'Manual average saved at ${manualAvgMinutes.toStringAsFixed(1)} minutes per party.'),
-                                            ),
-                                          );
-                                        }
-                                      : null,
-                                  icon: const Icon(Icons.check_circle_outline),
-                                  label: const Text('OK'),
-                                ),
+                              ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: _manualAverageController,
+                                builder: (context, value, _) {
+                                  final manualAvgMinutes =
+                                      double.tryParse(value.text);
+                                  final canSave = manualAvgMinutes != null &&
+                                      manualAvgMinutes > 0 &&
+                                      (_manualMinutesConfirmed == null ||
+                                          (_manualMinutesConfirmed! -
+                                                  manualAvgMinutes)
+                                              .abs() >
+                                              0.001);
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      TextField(
+                                        controller: _manualAverageController,
+                                        keyboardType:
+                                            const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Average wait per party (minutes)',
+                                          helperText:
+                                              'Used to project the remaining time for each party.',
+                                          prefixIcon:
+                                              Icon(Icons.edit_calendar_outlined),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: ElevatedButton.icon(
+                                          onPressed: canSave
+                                              ? () {
+                                                  setState(() {
+                                                    _manualMinutesConfirmed =
+                                                        manualAvgMinutes;
+                                                  });
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                          'Manual average saved at ${manualAvgMinutes!.toStringAsFixed(1)} minutes per party.'),
+                                                    ),
+                                                  );
+                                                }
+                                              : null,
+                                          icon:
+                                              const Icon(Icons.check_circle_outline),
+                                          label: const Text('OK'),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ],
                               const SizedBox(height: 8),
