@@ -17,6 +17,20 @@ class QueueDetailPage extends StatelessWidget {
     final actions = CustomerActions();
     final user = FirebaseAuth.instance.currentUser;
     final isLoggedIn = user != null;
+    Color statusColor(String status) {
+      final s = status.trim().toLowerCase();
+      if (s == 'closed') return Colors.redAccent;
+      if (s == 'preparing') return Colors.orange;
+      return Colors.green;
+    }
+
+    String statusLabel(String status) {
+      if (status.isEmpty) return 'Open';
+      return status[0].toUpperCase() + status.substring(1);
+    }
+
+    final isClosedOrPreparing = !item.isOpen;
+    final joinDisabled = !isLoggedIn || isClosedOrPreparing;
 
     return Scaffold(
       appBar: AppBar(
@@ -79,13 +93,12 @@ class QueueDetailPage extends StatelessWidget {
           width: double.infinity,
           height: 48,
           child: FilledButton(
-            onPressed: !isLoggedIn
-                ? null // disables button if not logged in
+            onPressed: joinDisabled
+                ? null // disables button if not logged in or not open
                 : () async {
                     final messenger = ScaffoldMessenger.of(context);
 
                     try {
-                      // Call your Cloud Function
                       await actions.joinQueue(item.id);
 
                       messenger.showSnackBar(
@@ -94,7 +107,6 @@ class QueueDetailPage extends StatelessWidget {
                         ),
                       );
                     } on FirebaseFunctionsException catch (e) {
-                      // Cloud Function threw an error
                       messenger.showSnackBar(
                         SnackBar(
                           content: Text('Could not join queue: ${e.message ?? e.code}'),
@@ -108,7 +120,13 @@ class QueueDetailPage extends StatelessWidget {
                       );
                     }
                   },
-            child: Text(isLoggedIn ? 'Join Queue' : 'Sign in to Join'),
+            child: Text(
+              !isLoggedIn
+                  ? 'Sign in to Join'
+                  : isClosedOrPreparing
+                      ? statusLabel(item.status)
+                      : 'Join Queue',
+            ),
           ),
         ),
       ),
@@ -134,9 +152,33 @@ class QueueDetailPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  item.name,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      item.name,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: statusColor(item.status).withOpacity(0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        statusLabel(item.status),
+                        style: TextStyle(
+                          color: statusColor(item.status),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -157,6 +199,9 @@ class QueueDetailPage extends StatelessWidget {
                     _Chip(icon: Icons.schedule, label: item.waitTime),
                     _Chip(icon: Icons.category, label: item.category),
                     _Chip(icon: Icons.star, label: item.rating.toStringAsFixed(1)),
+                    _Chip(
+                        icon: Icons.circle,
+                        label: 'Status: ${statusLabel(item.status)}'),
                     if (item.isPopular)
                       const _Chip(
                         icon: Icons.local_fire_department,
