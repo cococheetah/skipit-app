@@ -494,27 +494,28 @@ class _FavoriteCardState extends State<_FavoriteCard>
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Row(
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment:
+                                    WrapCrossAlignment.center,
                                 children: [
                                   _metaPill(
                                     '${widget.item.peopleInQueue}',
                                     Icons.people_outline,
                                     _statusColor(),
                                   ),
-                                  const SizedBox(width: 6),
                                   _metaPill(
                                     widget.item.waitTime,
                                     Icons.schedule_rounded,
                                     _statusColor(),
                                   ),
-                                  const SizedBox(width: 6),
                                   const Text(
                                     '•',
                                     style: TextStyle(
-                                        color:
-                                            Color(0xFF94A3B8)),
+                                      color: Color(0xFF94A3B8),
+                                    ),
                                   ),
-                                  const SizedBox(width: 6),
                                   Text(
                                     widget.item.distance,
                                     style: const TextStyle(

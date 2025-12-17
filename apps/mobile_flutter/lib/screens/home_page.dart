@@ -472,8 +472,10 @@ class _HomePageState extends State<HomePage>
                                   gridDelegate:
                                       SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: isSmallScreen ? 1 : 2,
+                                    // Give cards extra vertical room to avoid
+                                    // overflow on compact screens.
                                     childAspectRatio:
-                                        isSmallScreen ? 1.4 : 0.72,
+                                        isSmallScreen ? 0.95 : 0.62,
                                     crossAxisSpacing:
                                         isSmallScreen ? 12 : 16,
                                     mainAxisSpacing:
@@ -786,38 +788,57 @@ class _HomePageState extends State<HomePage>
               ),
               SizedBox(height: isSmallScreen ? 6 : 8),
 
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(
-                    Icons.access_time_rounded,
-                    size: isSmallScreen ? 12 : 14,
-                    color: subtitleColor,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: isSmallScreen ? 12 : 14,
+                        color: subtitleColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        etaLabel,
+                        style: TextStyle(
+                          fontSize: isSmallScreen ? 10 : 12,
+                          color: subtitleColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    etaLabel,
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 10 : 12,
-                      color: subtitleColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Icon(
-                    Icons.people_outline_rounded,
-                    size: isSmallScreen ? 12 : 14,
-                    color: subtitleColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    behindLabel != null
-                        ? '$aheadLabel • $behindLabel'
-                        : aheadLabel,
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 9 : 11,
-                      color: subtitleColor,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.people_outline_rounded,
+                        size: isSmallScreen ? 12 : 14,
+                        color: subtitleColor,
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isSmallScreen ? 160 : 200,
+                        ),
+                        child: Text(
+                          behindLabel != null
+                              ? '$aheadLabel • $behindLabel'
+                              : aheadLabel,
+                          style: TextStyle(
+                            fontSize: isSmallScreen ? 9 : 11,
+                            color: subtitleColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

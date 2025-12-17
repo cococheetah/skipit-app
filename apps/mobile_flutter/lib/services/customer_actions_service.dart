@@ -20,11 +20,8 @@ class CustomerActions {
       'queueId': queueId,
       if (partySize != null) 'partySize': partySize,
     });
-    // ensure the user's memberships collection has this queue added
-    await MembershipService.instance.upsertMembership(
-      queueId,
-      partySize: partySize,
-    );
+    // The Cloud Function writes the membership doc; avoid a duplicate local write
+    // to prevent extra snapshot churn/reloads on mobile.
   }
 
   // leave queue callable and clean up membership docs (supports edge cases where ids differ)
