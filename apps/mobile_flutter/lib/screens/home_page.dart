@@ -473,7 +473,7 @@ class _HomePageState extends State<HomePage>
                                       SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: isSmallScreen ? 1 : 2,
                                     childAspectRatio:
-                                        isSmallScreen ? 1.4 : 0.72,
+                                        isSmallScreen ? 1.4 : 0.6,
                                     crossAxisSpacing:
                                         isSmallScreen ? 12 : 16,
                                     mainAxisSpacing:
@@ -592,7 +592,12 @@ class _HomePageState extends State<HomePage>
         onTap: () => _showQueueActions(joined),
         borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: EdgeInsets.all(isSmallScreen ? 12 : 14),
+          padding: EdgeInsets.fromLTRB(
+            isSmallScreen ? 12 : 14,
+            isSmallScreen ? 12 : 14,
+            isSmallScreen ? 12 : 14,
+            isSmallScreen ? 16 : 18,
+          ),
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(20),
@@ -786,38 +791,50 @@ class _HomePageState extends State<HomePage>
               ),
               SizedBox(height: isSmallScreen ? 6 : 8),
 
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(
-                    Icons.access_time_rounded,
-                    size: isSmallScreen ? 12 : 14,
-                    color: subtitleColor,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: isSmallScreen ? 12 : 14,
+                        color: subtitleColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        etaLabel,
+                        style: TextStyle(
+                          fontSize: isSmallScreen ? 10 : 12,
+                          color: subtitleColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  Text(
-                    etaLabel,
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 10 : 12,
-                      color: subtitleColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Icon(
-                    Icons.people_outline_rounded,
-                    size: isSmallScreen ? 12 : 14,
-                    color: subtitleColor,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    behindLabel != null
-                        ? '$aheadLabel • $behindLabel'
-                        : aheadLabel,
-                    style: TextStyle(
-                      fontSize: isSmallScreen ? 9 : 11,
-                      color: subtitleColor,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.people_outline_rounded,
+                        size: isSmallScreen ? 12 : 14,
+                        color: subtitleColor,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        behindLabel != null
+                            ? '$aheadLabel • $behindLabel'
+                            : aheadLabel,
+                        style: TextStyle(
+                          fontSize: isSmallScreen ? 9 : 11,
+                          color: subtitleColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
