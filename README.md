@@ -1,4 +1,4 @@
-# Queue Waiter
+# SkipIt
 
 ### Team #102  
 **Authors:** Seoyoun Kim (sk190), Elle Kim (ellek3), Andrea Turek (amturek2), Josh Montalvo (jmont49)
