@@ -472,6 +472,8 @@ class _HomePageState extends State<HomePage>
                                   gridDelegate:
                                       SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: isSmallScreen ? 1 : 2,
+                                    // Give cards extra vertical room to avoid
+                                    // overflow on compact screens.
                                     childAspectRatio:
                                         isSmallScreen ? 1.4 : 0.6,
                                     crossAxisSpacing:
