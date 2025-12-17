@@ -8,6 +8,7 @@ class QueueItem {
   final String location;
   final bool isPopular;
   final String description;
+  final String status;
   final bool isFavorite;      
   final int? currentQueueSize;
   final bool isOpen;
@@ -22,6 +23,7 @@ class QueueItem {
     required this.location,
     required this.isPopular,
     required this.description,
+    required this.status,
     this.isFavorite = false,  
     this.currentQueueSize,
     this.isOpen = true,

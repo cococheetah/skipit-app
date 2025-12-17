@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'dart:math' as math;
 
 import '../models/queue_item.dart';
 import '../services/favorites_service.dart';
@@ -144,16 +145,45 @@ class _HomePageState extends State<HomePage>
       try {
         final data = d.data();
         final queueId = _queueIdFromData(data, d.id);
+        final position =
+            (data['position'] is num) ? (data['position'] as num).toInt() : null;
 
         final qSnap =
             await firestore.collection('skipit-queues').doc(queueId).get();
         if (!qSnap.exists) return null;
 
+        final qData = qSnap.data() ?? {};
         final item = queueItemFromDoc(qSnap);
+        final waitingCount = (qData['waitingCount'] is num)
+            ? (qData['waitingCount'] as num).toInt()
+            : 0;
+        final avgWaitSecondsRaw = qData['averageWaitSeconds'];
+        final avgServiceSecondsRaw = qData['averageServiceSeconds'];
+        final avgPerPartySeconds =
+            avgWaitSecondsRaw is num && avgWaitSecondsRaw > 0
+                ? avgWaitSecondsRaw.toDouble()
+                : (avgServiceSecondsRaw is num && avgServiceSecondsRaw > 0
+                    ? avgServiceSecondsRaw.toDouble()
+                    : 300.0);
+
+        final aheadCount =
+            position != null ? math.max(0, position - 1) : null;
+        final behindCount = position != null
+            ? math.max(0, waitingCount - position)
+            : null;
+        final estSeconds =
+            aheadCount != null ? aheadCount * avgPerPartySeconds : null;
+
         return _JoinedMembership(
           item: item,
           queueId: queueId,
           membershipDocId: d.id,
+          position: position,
+          aheadCount: aheadCount,
+          behindCount: behindCount,
+          estimatedWait: estSeconds != null
+              ? Duration(seconds: estSeconds.round())
+              : null,
         );
       } catch (e) {
         debugPrint('Failed to load membership doc ${d.id}: $e');
@@ -540,6 +570,14 @@ class _HomePageState extends State<HomePage>
   Widget _buildQueueCard(
       _JoinedMembership joined, int index, bool isSmallScreen) {
     final item = joined.item;
+    final etaLabel = joined.estimatedWait != null
+        ? 'ETA ~${_formatDuration(joined.estimatedWait!)}'
+        : item.waitTime;
+    final aheadLabel = joined.aheadCount != null
+        ? '${joined.aheadCount} ahead'
+        : '${(item.currentQueueSize ?? 0).clamp(0, 999)} waiting';
+    final behindLabel =
+        joined.behindCount != null ? '${joined.behindCount} behind' : null;
 
     // Unified white card style with brand accents
     const cardColor = Colors.white;
@@ -757,16 +795,24 @@ class _HomePageState extends State<HomePage>
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    item.waitTime,
+                    etaLabel,
                     style: TextStyle(
                       fontSize: isSmallScreen ? 10 : 12,
                       color: subtitleColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  SizedBox(height: isSmallScreen ? 6 : 8),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.people_outline_rounded,
+                    size: isSmallScreen ? 12 : 14,
+                    color: subtitleColor,
+                  ),
+                  const SizedBox(width: 4),
                   Text(
-                    '${(item.currentQueueSize ?? 0).clamp(0, 999)} in line',
+                    behindLabel != null
+                        ? '$aheadLabel • $behindLabel'
+                        : aheadLabel,
                     style: TextStyle(
                       fontSize: isSmallScreen ? 9 : 11,
                       color: subtitleColor,
@@ -850,6 +896,20 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  String _formatDuration(Duration duration) {
+    if (duration.inHours >= 1) {
+      final mins = duration.inMinutes.remainder(60);
+      return mins > 0 ? '${duration.inHours}h ${mins}m' : '${duration.inHours}h';
+    }
+    if (duration.inMinutes >= 1) {
+      final secs = duration.inSeconds.remainder(60);
+      return duration.inMinutes < 5 && secs > 0
+          ? '${duration.inMinutes}m ${secs}s'
+          : '${duration.inMinutes}m';
+    }
+    return '${duration.inSeconds}s';
+  }
+
   // ==== Add Queue Sheet ====
 
   void _openAddQueueSheet(BuildContext context) {
@@ -897,6 +957,33 @@ class _HomePageState extends State<HomePage>
                   );
                   if (result != null) setLocal(() => selected = result);
                 }
+
+                bool _isClosedOrPreparing(QueueItem? item) {
+                  if (item == null) return false;
+                  final s = item.status.trim().toLowerCase();
+                  return s == 'closed' || s == 'preparing';
+                }
+
+                String _statusLabel(QueueItem? item) {
+                  final raw = item?.status.trim();
+                  if (raw == null || raw.isEmpty) return 'Open';
+                  return raw[0].toUpperCase() + raw.substring(1);
+                }
+
+                Color _statusColor(QueueItem? item) {
+                  final s = item?.status.trim().toLowerCase();
+                  switch (s) {
+                    case 'closed':
+                      return Colors.redAccent;
+                    case 'preparing':
+                      return Colors.orange;
+                    default:
+                      return Colors.green;
+                  }
+                }
+
+                final bool isClosedOrPreparing =
+                    _isClosedOrPreparing(selected);
 
                 return SingleChildScrollView(
                   child: Column(
@@ -1029,6 +1116,42 @@ class _HomePageState extends State<HomePage>
                                           ),
                                         ],
                                       ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.circle,
+                                            size: 10,
+                                            color: _statusColor(selected),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            _statusLabel(selected),
+                                            style: TextStyle(
+                                              color: _statusColor(selected),
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: isSmallScreen
+                                                  ? 11
+                                                  : 13,
+                                            ),
+                                          ),
+                                          if (_isClosedOrPreparing(selected))
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.only(left: 8),
+                                              child: Text(
+                                                'Not accepting queues right now',
+                                                style: TextStyle(
+                                                  color: Colors.redAccent,
+                                                  fontSize: isSmallScreen
+                                                      ? 11
+                                                      : 12,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ],
                                   ],
                                 ),
@@ -1081,7 +1204,6 @@ class _HomePageState extends State<HomePage>
                         ),
                       ),
                       const SizedBox(height: 24),
-
                       SizedBox(
                         width: double.infinity,
                         height: isSmallScreen ? 50 : 56,
@@ -1095,72 +1217,75 @@ class _HomePageState extends State<HomePage>
                                   BorderRadius.circular(16),
                             ),
                           ),
-                          onPressed: () async {
-                            if (selected == null) {
-                              ScaffoldMessenger.of(context)
-                                  .showSnackBar(
-                                SnackBar(
-                                  content: const Text(
-                                      'Please choose a place.'),
-                                  backgroundColor: kPrimaryBlue,
-                                  behavior:
-                                      SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(
-                                            12),
-                                  ),
-                                ),
-                              );
-                              return;
-                            }
+                          onPressed: isClosedOrPreparing
+                              ? null
+                              : () async {
+                                  if (selected == null) {
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: const Text(
+                                            'Please choose a place.'),
+                                        backgroundColor: kPrimaryBlue,
+                                        behavior:
+                                            SnackBarBehavior.floating,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(
+                                                  12),
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
 
-                            final size = int.tryParse(partyCtrl.text.trim());
+                                  final size =
+                                      int.tryParse(partyCtrl.text.trim());
 
-                            try {
-                              await _customerActions
-                                  .joinQueue(selected!.id, partySize: size);
+                                  try {
+                                    await _customerActions
+                                        .joinQueue(selected!.id, partySize: size);
 
-                              Navigator.of(sheetContext).pop();
+                                    Navigator.of(sheetContext).pop();
 
-                              ScaffoldMessenger.of(context)
-                                  .showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Queued at ${selected!.name}'
-                                    '${size != null ? ' • $size people' : ''}'
-                                    ' • Wait: ${selected!.waitTime}',
-                                  ),
-                                  backgroundColor:
-                                      kPrimaryBlue,
-                                  behavior:
-                                      SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(
-                                            12),
-                                  ),
-                                ),
-                              );
-                            } catch (e) {
-                              ScaffoldMessenger.of(context)
-                                  .showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                      'Failed to join queue: $e'),
-                                  backgroundColor:
-                                      Colors.redAccent,
-                                  behavior:
-                                      SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(
-                                            12),
-                                  ),
-                                ),
-                              );
-                            }
-                          },
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Queued at ${selected!.name}'
+                                          '${size != null ? ' • $size people' : ''}'
+                                          ' • Wait: ${selected!.waitTime}',
+                                        ),
+                                        backgroundColor:
+                                            kPrimaryBlue,
+                                        behavior:
+                                            SnackBarBehavior.floating,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(
+                                                  12),
+                                        ),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    ScaffoldMessenger.of(context)
+                                        .showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                            'Failed to join queue: $e'),
+                                        backgroundColor:
+                                            Colors.redAccent,
+                                        behavior:
+                                            SnackBarBehavior.floating,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(
+                                                  12),
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
                           child: Row(
                             mainAxisAlignment:
                                 MainAxisAlignment.center,
@@ -1183,6 +1308,19 @@ class _HomePageState extends State<HomePage>
                           ),
                         ),
                       ),
+                      if (isClosedOrPreparing && selected != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            '${_statusLabel(selected)} businesses are not accepting queues. Please pick another place.',
+                            style: TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: isSmallScreen ? 12 : 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
                     ],
                   ),
                 );
@@ -1345,6 +1483,18 @@ class _PlacePickerSheet extends StatefulWidget {
 class _PlacePickerSheetState
     extends State<_PlacePickerSheet> {
   String _query = '';
+
+  Color _statusColor(String status) {
+    final s = status.trim().toLowerCase();
+    if (s == 'closed') return Colors.redAccent;
+    if (s == 'preparing') return Colors.orange;
+    return Colors.green;
+  }
+
+  String _statusLabel(String status) {
+    if (status.isEmpty) return 'Open';
+    return status[0].toUpperCase() + status.substring(1);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1531,13 +1681,41 @@ class _PlacePickerSheetState
             ),
           ),
         ),
-        title: Text(
-          q.name,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: isSmallScreen ? 14 : 16,
-            color: kPrimaryBlue,
-          ),
+        title: Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ConstrainedBox(
+              constraints:
+                  BoxConstraints(maxWidth: isSmallScreen ? 140 : 170),
+              child: Text(
+                q.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: isSmallScreen ? 14 : 16,
+                  color: kPrimaryBlue,
+                ),
+              ),
+            ),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: _statusColor(q.status).withOpacity(0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _statusLabel(q.status),
+                style: TextStyle(
+                  fontSize: isSmallScreen ? 10 : 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: _statusColor(q.status),
+                ),
+              ),
+            ),
+          ],
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -1554,8 +1732,7 @@ class _PlacePickerSheetState
             ? Icon(
                 Icons.star_rounded,
                 color: kAccentOrange,
-                size:
-                    isSmallScreen ? 20 : 24,
+                size: isSmallScreen ? 18 : 20,
               )
             : null,
         onTap: () => Navigator.of(context).pop(q),
@@ -1569,9 +1746,17 @@ class _JoinedMembership {
     required this.item,
     required this.queueId,
     required this.membershipDocId,
+    this.position,
+    this.aheadCount,
+    this.behindCount,
+    this.estimatedWait,
   });
 
   final QueueItem item;
   final String queueId;
   final String membershipDocId;
+  final int? position;
+  final int? aheadCount;
+  final int? behindCount;
+  final Duration? estimatedWait;
 }

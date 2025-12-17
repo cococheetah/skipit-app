@@ -10,6 +10,7 @@ class FavoriteQueueItem {
   final String distance;    
   final DateTime lastJoined;
   final QueueStatus status;  
+  final String rawStatus;
   final int peopleInQueue;   
   final bool isOpen;
 
@@ -22,6 +23,7 @@ class FavoriteQueueItem {
     required this.distance,
     required this.lastJoined,
     required this.status,
+    required this.rawStatus,
     required this.peopleInQueue,
     required this.isOpen,
   });

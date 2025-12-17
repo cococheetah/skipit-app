@@ -13,6 +13,7 @@ import 'screens/favorites_page.dart';
 import 'screens/profile_page.dart';
 import 'screens/business_signup_page.dart';
 import 'screens/business_home_page.dart';
+import 'screens/business_settings_page.dart';
 import 'widgets/app_scaffold.dart';
 
 // entry point for the whole app and where we wire up routing
@@ -41,6 +42,7 @@ class Team102App extends StatelessWidget {
         GoRoute(path: '/signup', builder: (_, __) => const SignUpPage()),
         GoRoute(path: '/business-signup', builder: (_, __) => const BusinessSignUpPage()),
         GoRoute(path: '/business-home', builder: (_, __) => const BusinessHomePage()),
+        GoRoute(path: '/business-settings', builder: (_, __) => const BusinessSettingsPage()),
       
         // shell with bottom navigation tabs for the main customer experience
         ShellRoute(

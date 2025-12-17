@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import '../data/mock_data.dart';
 import '../models/favorite_queue_item.dart';
 import '../services/favorites_service.dart';
+import '../utils/queue_mapper.dart';
+import '../models/queue_item.dart';
 
 import '../services/customer_actions_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
 // customer view of saved places they like to jump back into
@@ -40,12 +42,32 @@ class _FavoritesPageState extends State<FavoritesPage> {
     }
   }
 
-  // build the local list of favorites from mockQueueItems and apply our sorting rules
-  List<FavoriteQueueItem> _buildFavorites(Set<String> favoriteIds) {
-    final favorites = mockQueueItems
-        .where((item) => favoriteIds.contains(item.id))
-        .where((item) => _dismissedItems[item.id] != true)
-        .map((item) {
+  Future<List<FavoriteQueueItem>> _loadFavorites(Set<String> favoriteIds) async {
+    if (favoriteIds.isEmpty) return [];
+
+    final db = FirebaseFirestore.instance;
+    final ids = favoriteIds.toList();
+    final List<QueueItem> queueItems = [];
+
+    // Firestore whereIn supports max 10 ids per query
+    for (var i = 0; i < ids.length; i += 10) {
+      final chunk = ids.skip(i).take(10).toList();
+      try {
+        final snap = await db
+            .collection('skipit-queues')
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+        queueItems.addAll(
+          snap.docs
+              .map(queueItemFromDoc)
+              .where((q) => _dismissedItems[q.id] != true),
+        );
+      } catch (e) {
+        debugPrint('Failed to load favorites chunk: $e');
+      }
+    }
+
+    final favorites = queueItems.map((item) {
       final mins = _parseWaitTime(item.waitTime);
       return FavoriteQueueItem(
         id: item.id,
@@ -53,16 +75,15 @@ class _FavoritesPageState extends State<FavoritesPage> {
         category: item.category,
         waitTime: item.waitTime,
         imageUrl: item.imageUrl,
-        distance: '0.${(item.id.hashCode % 9) + 1} mi',
-        lastJoined:
-            DateTime.now().subtract(Duration(days: (item.id.hashCode % 7))),
+        distance: '—',
+        lastJoined: DateTime.now(),
         status: _statusFrom(mins),
+        rawStatus: item.status,
         peopleInQueue: item.currentQueueSize ?? 0,
         isOpen: item.isOpen,
       );
     }).toList();
 
-    // sort with your existing logic
     favorites.sort((a, b) {
       if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
 
@@ -156,22 +177,43 @@ class _FavoritesPageState extends State<FavoritesPage> {
             }
 
             final favoriteIds = snapshot.data ?? <String>{};
-            final favorites = _buildFavorites(favoriteIds);
 
-            if (favorites.isEmpty) {
-              return _EmptyState();
-            }
+            if (favoriteIds.isEmpty) return _EmptyState();
 
-            return ListView.builder(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              itemCount: favorites.length,
-              itemBuilder: (context, i) {
-                final item = favorites[i];
-                return _FavoriteCard(
-                  item: item,
-                  index: i,
-                  onJoin: () => _handleJoinQueue(context, item),
-                  onUnfavorite: () => _handleUnfavorite(item.id),
+            return FutureBuilder<List<FavoriteQueueItem>>(
+              future: _loadFavorites(favoriteIds),
+              builder: (context, favSnapshot) {
+                if (favSnapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (favSnapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'Could not load favorites: ${favSnapshot.error}',
+                        style: const TextStyle(color: Colors.redAccent),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+
+                final favorites = favSnapshot.data ?? <FavoriteQueueItem>[];
+                if (favorites.isEmpty) return _EmptyState();
+
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  itemCount: favorites.length,
+                  itemBuilder: (context, i) {
+                    final item = favorites[i];
+                    return _FavoriteCard(
+                      item: item,
+                      index: i,
+                      onJoin: () => _handleJoinQueue(context, item),
+                      onUnfavorite: () => _handleUnfavorite(item.id),
+                    );
+                  },
                 );
               },
             );
@@ -233,6 +275,8 @@ class _FavoriteCardState extends State<_FavoriteCard>
   late final AnimationController _shimmer;
   bool _isPressed = false;
   bool _isJoining = false;
+  static const String _placeholderImage =
+      'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=640&q=80';
 
   @override
   void initState() {
@@ -251,9 +295,17 @@ class _FavoriteCardState extends State<_FavoriteCard>
     _shimmer.dispose();
     super.dispose();
   }
+
+  String _statusLabel() {
+    final raw = widget.item.rawStatus.trim();
+    if (raw.isEmpty) return widget.item.isOpen ? 'Open' : 'Closed';
+    return raw[0].toUpperCase() + raw.substring(1);
+  }
   
   Color _statusColor() {
-    if (!widget.item.isOpen) return const Color(0xFF94A3B8);
+    final raw = widget.item.rawStatus.toLowerCase();
+    if (raw == 'closed') return const Color(0xFFF43F5E);
+    if (raw == 'preparing') return const Color(0xFFF59E0B);
     switch (widget.item.status) {
       case QueueStatus.open:
         return const Color(0xFF10B981);
@@ -265,7 +317,7 @@ class _FavoriteCardState extends State<_FavoriteCard>
   }
 
   String _statusText() =>
-      widget.item.isOpen ? 'Join Queue' : 'Closed';
+      widget.item.isOpen ? 'Join Queue' : _statusLabel();
 
   void _joinWithAnim() async {
     setState(() => _isJoining = true);
@@ -359,10 +411,18 @@ class _FavoriteCardState extends State<_FavoriteCard>
                           child: Stack(
                             children: [
                               Image.network(
-                                widget.item.imageUrl,
+                                widget.item.imageUrl.isNotEmpty
+                                    ? widget.item.imageUrl
+                                    : _placeholderImage,
                                 width: 72,
                                 height: 72,
                                 fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: 72,
+                                  height: 72,
+                                  color: Colors.grey.shade300,
+                                  child: const Icon(Icons.image_not_supported),
+                                ),
                               ),
                               Container(
                                 width: 72,
@@ -388,28 +448,39 @@ class _FavoriteCardState extends State<_FavoriteCard>
                             crossAxisAlignment:
                                 CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                spacing: 8,
+                                crossAxisAlignment:
+                                    WrapCrossAlignment.center,
                                 children: [
-                                  Expanded(
+                                  ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 180),
                                     child: Text(
                                       widget.item.name,
                                       maxLines: 1,
-                                      overflow:
-                                          TextOverflow.ellipsis,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 16,
-                                        fontWeight:
-                                            FontWeight.w600,
+                                        fontWeight: FontWeight.w600,
                                         letterSpacing: -0.2,
                                       ),
                                     ),
                                   ),
                                   Container(
-                                    width: 6,
-                                    height: 6,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: _statusColor(),
-                                      shape: BoxShape.circle,
+                                      color: _statusColor().withOpacity(0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      _statusLabel(),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: _statusColor(),
+                                      ),
                                     ),
                                   ),
                                 ],

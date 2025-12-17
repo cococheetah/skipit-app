@@ -175,7 +175,13 @@ export const serveNext = functions.onCall<ServePayload>(async (req) => {
 
   const batch = db.batch();
   const snap = await waitingQuery.get();
-  snap.forEach((doc) => batch.set(doc.ref, { status: "served" }, { merge: true }));
+  snap.forEach((doc) =>
+    batch.set(
+      doc.ref,
+      { status: "served", servedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    )
+  );
   await batch.commit();
 
   if (snap.size > 0) {
@@ -238,7 +244,7 @@ type QueueSettings = {
   name: string;
   averageServiceSeconds?: number;
   maxPartySize?: number;
-  status?: "open" | "closed";
+  status?: "open" | "closed" | "preparing";
 };
 
 function assertAuth(req: functions.CallableRequest<any>) {
@@ -247,21 +253,25 @@ function assertAuth(req: functions.CallableRequest<any>) {
   }
 }
 
-function assertBusiness(req: functions.CallableRequest<any>) {
+async function assertBusiness(req: functions.CallableRequest<any>) {
   assertAuth(req);
   const token: any = req.auth!.token;
-  if (
-    !token?.roles ||
-    !Array.isArray(token.roles) ||
-    !token.roles.includes("business")
-  ) {
-    throw new functions.HttpsError("permission-denied", "Business role required.");
-  }
+  const hasClaim =
+    token?.roles && Array.isArray(token.roles) && token.roles.includes("business");
+  if (hasClaim) return;
+
+  // Fallback: check user document role in Firestore to avoid blocking if claims were not set
+  const uid = req.auth!.uid;
+  const userSnap = await db.collection("users").doc(uid).get();
+  const role = userSnap.get("role");
+  if (role === "business") return;
+
+  throw new functions.HttpsError("permission-denied", "Business role required.");
 }
 
 // create a new queue document at /skipit-queues/{queueId} // go to our Firestore to see format and stuff
 export const createQueue = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const {
     name,
     averageServiceSeconds = 300,
@@ -280,6 +290,8 @@ export const createQueue = functions.onCall(async (req) => {
     name,
     status: "open" as const,
     averageServiceSeconds,
+    avgServiceRatePerMin:
+      averageServiceSeconds > 0 ? 60 / averageServiceSeconds : null,
     maxPartySize,
     waitingCount: 0,
     createdAt: now,
@@ -294,7 +306,7 @@ export const createQueue = functions.onCall(async (req) => {
 
 // update limited queue settings
 export const updateQueueSettings = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const { queueId, patch } = req.data as {
     queueId: string;
     patch: Partial<QueueSettings>;
@@ -316,12 +328,19 @@ export const updateQueueSettings = functions.onCall(async (req) => {
     if (k in (patch ?? {})) update[k] = (patch as any)[k];
   }
 
+  if ("averageServiceSeconds" in (patch ?? {})) {
+    const val = (patch as any)["averageServiceSeconds"];
+    if (typeof val === "number" && val > 0) {
+      update["avgServiceRatePerMin"] = 60 / val;
+    }
+  }
+
   await db.doc(`skipit-queues/${queueId}`).update(update);
   return { ok: true };
 });
 
 export const openQueue = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
   await db.doc(`skipit-queues/${queueId}`).update({
@@ -332,7 +351,7 @@ export const openQueue = functions.onCall(async (req) => {
 });
 
 export const closeQueue = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
   await db.doc(`skipit-queues/${queueId}`).update({
@@ -343,7 +362,7 @@ export const closeQueue = functions.onCall(async (req) => {
 });
 
 export const callNext = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
 
@@ -381,7 +400,7 @@ export const callNext = functions.onCall(async (req) => {
 });
 
 export const peekQueue = functions.onCall(async (req) => {
-  assertBusiness(req);
+  await assertBusiness(req);
   const { queueId } = req.data || {};
   if (!queueId) throw new functions.HttpsError("invalid-argument", "queueId required");
 

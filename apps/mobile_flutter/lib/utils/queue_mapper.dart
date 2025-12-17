@@ -35,6 +35,8 @@ QueueItem queueItemFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
 
   final ratingRaw = data['rating'];
   final rating = ratingRaw is num ? ratingRaw.toDouble() : 4.5;
+  final rawStatus =
+      (data['status'] ?? 'open').toString().trim().toLowerCase();
 
   return QueueItem(
     id: doc.id,
@@ -48,9 +50,9 @@ QueueItem queueItemFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     location: (data['location'] ?? '').toString(),
     isPopular: (data['isPopular'] ?? false) == true,
     description: (data['description'] ?? '').toString(),
+    status: rawStatus,
     isFavorite: false,
     currentQueueSize: waitingCount,
-    isOpen: ((data['status'] ?? 'open') == 'open') &&
-        ((data['isOpen'] ?? true) == true),
+    isOpen: (rawStatus == 'open') && ((data['isOpen'] ?? true) == true),
   );
 }
