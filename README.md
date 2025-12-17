@@ -51,7 +51,6 @@ The app’s goal is to make waiting time productive and stress-free by turning i
   - **Firebase Auth:** Handles user authentication (email/password, SSO planned)  
   - **Firestore:** Real-time database for queues and user profiles  
   - **Cloud Functions:** Automates queue analytics and notifications  
-  - **Cloud Messaging:** Push notifications for queue updates  
 
 ### Data Model
 - **Queues**
