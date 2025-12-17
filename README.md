@@ -34,6 +34,8 @@ The app’s goal is to make waiting time productive and stress-free by turning i
 
 <details>
 <summary><strong>System Architecture</strong></summary>
+<img width="651" height="407" alt="image" src="https://github.com/user-attachments/assets/61fd4acf-ee11-4800-aa6a-9147e715691d" />
+
 
 ### Frontend
 - **Framework:** Flutter (Dart)  
